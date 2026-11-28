@@ -9,41 +9,50 @@ import 'package:namida/core/constants.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
 import 'package:namida/core/namida_converter_ext.dart';
-import 'package:namida/core/ntheme.dart';
 import 'package:namida/core/translations/language.dart';
 import 'package:namida/core/utils.dart';
 import 'package:namida/ui/dialogs/edit_tags_dialog.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
-import 'package:namida/youtube/widgets/yt_download_sponsorblock_tile.dart';
+import 'package:namida/youtube/yt_utils.dart';
 
 Future<void> showVideoDownloadOptionsSheet({
+  required BuildContext context,
   required String? videoTitle,
   required String? videoUploader,
   required Map<String, String?> tagMaps,
-  Map<FFMPEGTagField, String?>? tagMapsForFillingInfoOnly,
+  Map<String, String?>? tagMapsForFillingInfoOnly,
+  required bool supportTagging,
+  required void Function(String newGroupName) onDownloadGroupNameChanged,
+  required void Function(String filename) onDownloadFilenameChanged,
   required bool showSpecificFileOptions,
-  Rxn<List<String>>? sponsorSegmentsCategories,
   Widget Function(TextEditingController? Function() currentControllerFn, Function(String text) onChanged)? preWidget,
+  required String? initialGroupName,
 }) async {
-  final controllersMap = {for (final t in FFMPEGTagField.values) t.tagKey: TextEditingController(text: tagMaps[t.tagKey] ?? tagMapsForFillingInfoOnly?[t])};
+  final controllersMap = {for (final t in FFMPEGTagField.values) t: TextEditingController(text: tagMaps[t] ?? tagMapsForFillingInfoOnly?[t])};
   String? currentActiveField;
 
-  Widget getTextChip(FFMPEGTagField fieldKey) {
-    final field = fieldKey.tagKey;
-    return CustomTagTextField(
-      controller: controllersMap[field]!,
-      hintText: tagMaps[field] ?? '',
-      labelText: fieldKey.ffmpegTagToText(),
-      icon: fieldKey.ffmpegTagToIcon(),
-      onTap: () => currentActiveField = field,
-      onChanged: (value) {
-        currentActiveField = field;
-        tagMaps[field] = value;
-      },
+  Widget getTextChip(String field) {
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 400),
+      opacity: supportTagging ? 1.0 : 0.5,
+      child: IgnorePointer(
+        ignoring: !supportTagging,
+        child: CustomTagTextField(
+          controller: controllersMap[field]!,
+          hintText: tagMaps[field] ?? '',
+          labelText: field.ffmpegTagToText(),
+          icon: field.ffmpegTagToIcon(),
+          onTap: () => currentActiveField = field,
+          onChanged: (value) {
+            currentActiveField = field;
+            tagMaps[field] = value;
+          },
+        ),
+      ),
     );
   }
 
-  Widget getRow(List<FFMPEGTagField> fields) {
+  Widget getRow(List<String> fields) {
     return Row(
       children: [
         ...fields.map(
@@ -51,103 +60,119 @@ Future<void> showVideoDownloadOptionsSheet({
             child: getTextChip(e),
           ),
         ),
-      ].addSeparators(separator: const SizedBox(width: 8.0)).toFixedList(),
+      ].addSeparators(separator: const SizedBox(width: 8.0), skipFirst: 1).toList(),
     );
   }
 
-  void restoreDefaultTags(Map<FFMPEGTagField, String?> defaultTags) {
-    tagMaps.clear();
-    for (final t in FFMPEGTagField.values) {
-      final defaultText = defaultTags[t] ?? '';
-      controllersMap[t.tagKey]?.text = defaultText;
-    }
-  }
-
-  await NamidaNavigator.inst.showSheet(
+  await Future.delayed(Duration.zero); // delay bcz sometimes doesnt show
+  await showModalBottomSheet(
+    useRootNavigator: true,
     isScrollControlled: true,
-    heightPercentage: 0.65,
-    builder: (context, bottomPadding, maxWidth, maxHeight) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 28.0),
-            Row(
-              children: [
-                const SizedBox(width: 12.0),
-                const Icon(Broken.edit),
-                const SizedBox(width: 8.0),
-                Expanded(
-                  child: NamidaText(
-                    lang.editTags,
-                    style: NText.large,
-                  ),
-                ),
-                if (tagMapsForFillingInfoOnly != null)
-                  NamidaIconButton(
-                    tooltip: () => lang.restoreDefaults,
-                    icon: Broken.refresh,
-                    iconSize: 20.0,
-                    onPressed: () => restoreDefaultTags(tagMapsForFillingInfoOnly),
-                  ),
-                const SizedBox(width: 12.0),
-              ],
-            ),
-            const SizedBox(height: 12.0),
-            if (preWidget != null)
-              preWidget(
-                () => controllersMap[currentActiveField],
-                (text) {
-                  if (currentActiveField != null) tagMaps[currentActiveField!] = text;
-                },
-              ),
-            Expanded(
-              child: SuperSmoothListView(
+    // ignore: use_build_context_synchronously
+    context: context,
+    builder: (context) {
+      final bottomPadding = MediaQuery.viewInsetsOf(context).bottom + MediaQuery.paddingOf(context).bottom;
+      return SizedBox(
+        height: context.height * 0.65 + bottomPadding,
+        width: context.width,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18.0).add(EdgeInsets.only(bottom: bottomPadding)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 20.0),
+              Row(
                 children: [
-                  if (showSpecificFileOptions) ...[
-                    Obx(
-                      (context) => CustomSwitchListTile(
-                        icon: Broken.tick_circle,
-                        title: lang.keepCachedVersions,
-                        value: settings.downloadFilesKeepCachedVersions.valueR,
-                        onChanged: (isTrue) => settings.downloadFilesKeepCachedVersions.save(!isTrue),
-                      ),
+                  const SizedBox(width: 12.0),
+                  const Icon(Broken.edit),
+                  const SizedBox(width: 8.0),
+                  Expanded(
+                    child: Text(
+                      lang.EDIT_TAGS,
+                      style: context.textTheme.displayLarge,
                     ),
-                    Obx(
-                      (context) => CustomSwitchListTile(
-                        icon: Broken.calendar_edit,
-                        title: lang.setFileLastModifiedAsVideoUploadDate,
-                        value: settings.downloadFilesWriteUploadDate.valueR,
-                        onChanged: (isTrue) => settings.downloadFilesWriteUploadDate.save(!isTrue),
+                  ),
+                  NamidaIconButton(
+                    tooltip: () => lang.OUTPUT,
+                    icon: Broken.edit_2,
+                    onPressed: () {
+                      YTUtils.showFilenameBuilderOutputSheet(
+                        context,
+                        showEditTags: false,
+                        groupName: initialGroupName ?? '',
+                        onChanged: onDownloadFilenameChanged,
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 12.0),
+                ],
+              ),
+              const SizedBox(height: 12.0),
+              if (preWidget != null)
+                preWidget(
+                  () => controllersMap[currentActiveField],
+                  (text) {
+                    if (currentActiveField != null) tagMaps[currentActiveField!] = text;
+                  },
+                ),
+              Expanded(
+                child: ListView(
+                  children: [
+                    if (showSpecificFileOptions) ...[
+                      Obx(
+                        (context) => CustomSwitchListTile(
+                          icon: Broken.tick_circle,
+                          visualDensity: const VisualDensity(horizontal: VisualDensity.minimumDensity, vertical: VisualDensity.minimumDensity),
+                          title: lang.KEEP_CACHED_VERSIONS,
+                          value: settings.downloadFilesKeepCachedVersions.valueR,
+                          onChanged: (isTrue) => settings.save(downloadFilesKeepCachedVersions: !isTrue),
+                        ),
                       ),
-                    ),
-                    Obx(
-                      (context) => CustomSwitchListTile(
-                        icon: Broken.music_library_2,
-                        title: lang.addAudioToLocalLibrary,
-                        value: settings.downloadAddAudioToLocalLibrary.valueR,
-                        onChanged: (isTrue) => settings.downloadAddAudioToLocalLibrary.save(!isTrue),
+                      Obx(
+                        (context) => CustomSwitchListTile(
+                          icon: Broken.document_code,
+                          visualDensity: const VisualDensity(horizontal: VisualDensity.minimumDensity, vertical: VisualDensity.minimumDensity),
+                          title: lang.SET_FILE_LAST_MODIFIED_AS_VIDEO_UPLOAD_DATE,
+                          value: settings.downloadFilesWriteUploadDate.valueR,
+                          onChanged: (isTrue) => settings.save(downloadFilesWriteUploadDate: !isTrue),
+                        ),
                       ),
-                    ),
-                    Obx(
-                      (context) => CustomSwitchListTile(
-                        icon: Broken.crop,
-                        title: lang.splitByChapters,
-                        subtitle: lang.splitByChaptersSubtitle,
-                        value: settings.youtube.splitDownloadsByChapters.valueR,
-                        onChanged: (isTrue) => settings.youtube.splitDownloadsByChapters.save(!isTrue),
+                      Obx(
+                        (context) => CustomSwitchListTile(
+                          icon: Broken.music_library_2,
+                          visualDensity: const VisualDensity(horizontal: VisualDensity.minimumDensity, vertical: VisualDensity.minimumDensity),
+                          title: lang.ADD_AUDIO_TO_LOCAL_LIBRARY,
+                          value: settings.downloadAddAudioToLocalLibrary.valueR,
+                          onChanged: (isTrue) => settings.save(downloadAddAudioToLocalLibrary: !isTrue),
+                        ),
                       ),
-                    ),
-                    if (sponsorSegmentsCategories != null)
-                      YTDownloadSponsorBlockTile(
-                        categoriesOverride: sponsorSegmentsCategories,
+                      YTDownloadOptionFolderListTile(
+                        initialFolder: initialGroupName ?? '',
+                        playlistName: initialGroupName ?? '',
+                        onDownloadGroupNameChanged: onDownloadGroupNameChanged,
+                        visualDensity: const VisualDensity(horizontal: VisualDensity.minimumDensity, vertical: VisualDensity.minimumDensity),
                       ),
-                    const SizedBox(height: 8.0),
-                    const NamidaContainerDivider(),
-                  ],
-                  const SizedBox(height: 12.0),
-                  ...[
+                    ],
+                    const SizedBox(height: 6.0),
+                    if (!supportTagging) ...[
+                      const SizedBox(height: 12.0),
+                      Row(
+                        children: [
+                          const SizedBox(width: 12.0),
+                          Icon(
+                            Broken.danger,
+                            color: Colors.red.withValues(alpha: 0.7),
+                          ),
+                          const SizedBox(width: 8.0),
+                          Text(
+                            lang.WEBM_NO_EDIT_TAGS_SUPPORT,
+                            style: context.textTheme.displayLarge,
+                          ),
+                          const SizedBox(width: 12.0),
+                        ],
+                      ),
+                      const SizedBox(height: 12.0),
+                    ],
                     getTextChip(FFMPEGTagField.title),
                     getRow([
                       FFMPEGTagField.artist,
@@ -167,74 +192,69 @@ Future<void> showVideoDownloadOptionsSheet({
                     getTextChip(FFMPEGTagField.lyrics),
                     NamidaExpansionTile(
                       icon: Broken.more_square,
-                      titleText: lang.showMore,
-                      showRail: false,
-                      children:
-                          [
-                                ...[
-                                  FFMPEGTagField.albumArtist,
-                                  FFMPEGTagField.composer,
-                                  FFMPEGTagField.remixer,
-                                  FFMPEGTagField.lyricist,
-                                  FFMPEGTagField.language,
-                                  FFMPEGTagField.recordLabel,
-                                  FFMPEGTagField.releaseType,
-                                  FFMPEGTagField.country,
-                                ].map((e) => getTextChip(e)),
-                              ]
-                              .addSeparators(
-                                separator: const SizedBox(height: 12.0),
-                              )
-                              .toFixedList(),
-                    ),
-                  ].addSeparators(
-                    separator: const SizedBox(height: 12.0),
-                  ),
-                ].toFixedList(),
+                      titleText: lang.SHOW_MORE,
+                      children: [
+                        ...[
+                          FFMPEGTagField.albumArtist,
+                          FFMPEGTagField.composer,
+                          FFMPEGTagField.remixer,
+                          FFMPEGTagField.lyricist,
+                          FFMPEGTagField.language,
+                          FFMPEGTagField.recordLabel,
+                          FFMPEGTagField.country,
+                        ].map((e) => getTextChip(e)),
+                      ]
+                          .addSeparators(
+                            separator: const SizedBox(height: 12.0),
+                          )
+                          .toList(),
+                    )
+                  ]
+                      .addSeparators(
+                        separator: const SizedBox(height: 12.0),
+                      )
+                      .toList(),
+                ),
               ),
-            ),
-            const SizedBox(height: 8.0),
-            Row(
-              children: [
-                if (videoTitle != null)
-                  Expanded(
-                    flex: 4,
-                    child: InkWell(
-                      onTap: () {
-                        (String?, String?) artistAndTitle = (null, null);
-                        if (tagMaps.isNotEmpty) {
-                          artistAndTitle = (tagMaps[FFMPEGTagField.artist.tagKey], tagMaps[FFMPEGTagField.title.tagKey]);
-                        }
-                        if (artistAndTitle.$1 == null && artistAndTitle.$2 == null) {
-                          artistAndTitle = videoTitle.splitArtistAndTitle();
-                        }
-                        if (artistAndTitle.$1 != null) controllersMap[FFMPEGTagField.artist.tagKey]?.text = artistAndTitle.$1!;
-                        if (artistAndTitle.$2 != null) controllersMap[FFMPEGTagField.title.tagKey]?.text = artistAndTitle.$2!;
-                        controllersMap[FFMPEGTagField.album.tagKey]?.text = tagMaps[FFMPEGTagField.album.tagKey] ?? videoUploader ?? '';
-                      },
-                      child: Text(
-                        lang.autoExtractTagsFromFilename,
-                        style: NText.small
-                            .of(context)
-                            .copyWith(
-                              decoration: TextDecoration.underline,
-                              decorationStyle: TextDecorationStyle.dashed,
-                            ),
+              const SizedBox(height: 8.0),
+              Row(
+                children: [
+                  if (videoTitle != null)
+                    Expanded(
+                      flex: 4,
+                      child: InkWell(
+                        onTap: () {
+                          (String?, String?) artistAndTitle = (null, null);
+                          if (tagMaps.isNotEmpty) {
+                            artistAndTitle = (tagMaps[FFMPEGTagField.artist], tagMaps[FFMPEGTagField.title]);
+                          }
+                          if (artistAndTitle.$1 == null && artistAndTitle.$2 == null) {
+                            artistAndTitle = videoTitle.splitArtistAndTitle();
+                          }
+                          if (artistAndTitle.$1 != null) controllersMap[FFMPEGTagField.artist]?.text = artistAndTitle.$1!;
+                          if (artistAndTitle.$2 != null) controllersMap[FFMPEGTagField.title]?.text = artistAndTitle.$2!;
+                          controllersMap[FFMPEGTagField.album]?.text = tagMaps[FFMPEGTagField.album] ?? videoUploader ?? '';
+                        },
+                        child: Text(
+                          lang.AUTO_EXTRACT_TAGS_FROM_FILENAME,
+                          style: namida.textTheme.displaySmall?.copyWith(
+                            decoration: TextDecoration.underline,
+                            decorationStyle: TextDecorationStyle.dashed,
+                          ),
+                        ),
                       ),
                     ),
+                  Expanded(
+                    flex: 5,
+                    child: NamidaButton(
+                      text: lang.DONE,
+                      onPressed: Navigator.of(context).pop,
+                    ),
                   ),
-                Expanded(
-                  flex: 5,
-                  child: NamidaButton(
-                    text: lang.done,
-                    minHeight: NamidaButton.kDefaultMinHeight * 1.2,
-                    onTap: Navigator.of(context).pop,
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: bottomPadding + 12.0),
-          ],
+                ],
+              )
+            ],
+          ),
         ),
       );
     },
@@ -244,76 +264,72 @@ Future<void> showVideoDownloadOptionsSheet({
   }
 }
 
-class YTDownloadFolderPicker extends StatefulWidget {
+class YTDownloadOptionFolderListTile extends StatefulWidget {
+  final void Function(String newGroupName) onDownloadGroupNameChanged;
+  final void Function(String newFolderName)? onDownloadFolderAdded;
   final String initialFolder;
   final String playlistName;
-  final double maxTextWidth;
-  final void Function(String newGroupName) onChanged;
+  final String Function(String value)? subtitle;
+  final double trailingPadding;
+  final VisualDensity? visualDensity;
+  final double? maxTrailingWidth;
 
-  const YTDownloadFolderPicker({
+  const YTDownloadOptionFolderListTile({
     super.key,
-    required this.initialFolder,
-    required this.playlistName,
-    required this.maxTextWidth,
-    required this.onChanged,
+    required this.onDownloadGroupNameChanged,
+    this.onDownloadFolderAdded,
+    this.initialFolder = '',
+    this.playlistName = '',
+    this.subtitle,
+    this.trailingPadding = 0,
+    this.visualDensity,
+    this.maxTrailingWidth,
   });
 
   @override
-  State<YTDownloadFolderPicker> createState() => _YTDownloadFolderPickerState();
+  State<YTDownloadOptionFolderListTile> createState() => YTDownloadOptionFolderListTileState();
 }
 
-class _YTDownloadFolderPickerState extends State<YTDownloadFolderPicker> {
-  final _groupName = ''.obs;
-  final _availableDirectoriesNames = <String, int>{};
+class YTDownloadOptionFolderListTileState extends State<YTDownloadOptionFolderListTile> {
+  final groupName = ''.obs;
+  final availableDirectoriesNames = <String, int>{};
 
   @override
   void initState() {
-    _groupName.value = widget.initialFolder;
-
     // -- to put at first
-    _availableDirectoriesNames[widget.playlistName] = 0;
-    _availableDirectoriesNames[widget.initialFolder] = 0;
-
-    _initValues();
-
+    availableDirectoriesNames[widget.playlistName] = 0;
+    availableDirectoriesNames[widget.initialFolder] = 0;
+    availableDirectoriesNames[''] = 0;
+    int rootFiles = 0;
+    Directory(AppDirs.YOUTUBE_DOWNLOADS).listSyncSafe().loop((d) {
+      if (d is Directory) {
+        availableDirectoriesNames[d.path.splitLast(Platform.pathSeparator)] = 0;
+      } else {
+        rootFiles++;
+      }
+    });
+    availableDirectoriesNames[''] = rootFiles;
+    groupName.value = widget.initialFolder;
     super.initState();
   }
 
   @override
   void dispose() {
-    _groupName.close();
+    groupName.close();
     super.dispose();
   }
 
-  void _initValues() async {
-    _availableDirectoriesNames[''] = 0;
-    int rootFiles = 0;
-    final subfolders = <String>[];
+  void onGroupNameChanged(String val) {
+    groupName.value = val;
+    widget.onDownloadGroupNameChanged(val);
+  }
+
+  void onFolderAdd(String name) {
+    onGroupNameChanged(name);
     try {
-      await for (final d in Directory(AppDirs.YOUTUBE_DOWNLOADS).list()) {
-        if (d is Directory) {
-          subfolders.add(d.path.splitLast(Platform.pathSeparator));
-        } else {
-          rootFiles++;
-        }
-      }
-    } on PathNotFoundException catch (_) {}
-    subfolders.sort();
-    for (final subfolder in subfolders) {
-      _availableDirectoriesNames[subfolder] = 0;
-    }
-    _availableDirectoriesNames[''] = rootFiles;
-    refreshState();
-  }
-
-  void _onGroupNameChanged(String val) {
-    _groupName.value = val;
-    widget.onChanged(val);
-  }
-
-  void _onFolderAdd(String name) {
-    _availableDirectoriesNames[name] = 0;
-    _onGroupNameChanged(name);
+      availableDirectoriesNames[name] = 0;
+    } catch (_) {}
+    widget.onDownloadFolderAdded?.call(name);
   }
 
   void _onFolderAddTap() async {
@@ -326,14 +342,15 @@ class _YTDownloadFolderPickerState extends State<YTDownloadFolderPicker> {
       dialog: Form(
         key: fk,
         child: CustomBlurryDialog(
-          title: lang.addFolder,
+          title: lang.ADD_FOLDER,
           actions: [
             const CancelButton(),
+            const SizedBox(width: 6.0),
             NamidaButton(
-              text: lang.add,
-              onTap: () {
+              text: lang.ADD,
+              onPressed: () {
                 if (fk.currentState?.validate() == true) {
-                  _onFolderAdd(c.text);
+                  onFolderAdd(c.text);
                   NamidaNavigator.inst.closeDialog();
                 }
               },
@@ -341,15 +358,14 @@ class _YTDownloadFolderPickerState extends State<YTDownloadFolderPicker> {
           ],
           child: CustomTagTextField(
             controller: c,
-            autofocus: true,
             hintText: '',
-            labelText: lang.folder,
+            labelText: lang.FOLDER,
             validatorMode: AutovalidateMode.always,
             validator: (value) {
-              if (value == null) return lang.pleaseEnterAName;
-              if (value.isEmpty) return lang.emptyValue;
-              if (_availableDirectoriesNames.keys.any((element) => element == value)) {
-                return lang.pleaseEnterADifferentName;
+              if (value == null) return lang.PLEASE_ENTER_A_NAME;
+              if (value.isEmpty) return lang.EMPTY_VALUE;
+              if (availableDirectoriesNames.keys.any((element) => element == value)) {
+                return lang.PLEASE_ENTER_A_DIFFERENT_NAME;
               }
               return null;
             },
@@ -359,70 +375,73 @@ class _YTDownloadFolderPickerState extends State<YTDownloadFolderPicker> {
     );
   }
 
-  IconData _getFolderIcon(String name) {
-    if (name == '') return Broken.folder_2;
-    if (name == widget.playlistName) return Broken.music_playlist;
-    return Broken.folder;
-  }
-
-  String _getFolderTitle(String name) {
-    final title = name == '' ? lang.defaultLabel : name;
-    final count = _availableDirectoriesNames[name];
-    final countText = count == null || count == 0 ? '' : " ($count)";
-    return "$title$countText";
-  }
-
-  List<NamidaPopupItem> _getPopupItems() => [
-    NamidaPopupItem(
-      icon: Broken.add,
-      title: lang.add,
-      onTap: _onFolderAddTap,
-    ),
-    ..._availableDirectoriesNames.keys.map(
-      (name) => NamidaPopupItem(
-        icon: _getFolderIcon(name),
-        title: _getFolderTitle(name),
-        selected: name == _groupName.value,
-        onTap: () => _onGroupNameChanged(name),
-      ),
-    ),
-  ];
-
   @override
   Widget build(BuildContext context) {
-    return NamidaPopupWrapper(
-      childrenDefault: _getPopupItems,
-      child: NContainer(
-        padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-        decoration: (colors) => BoxDecoration(
-          color: colors.card,
-          borderRadius: BorderRadius.circular(8.0.multipliedRadius),
-        ),
+    return CustomListTile(
+      leading: NamidaIconButton(
+        icon: Broken.add_circle,
+        iconColor: context.defaultIconColor(),
+        horizontalPadding: 0.0,
+        onPressed: _onFolderAddTap,
+      ),
+      visualDensity: widget.visualDensity,
+      title: lang.FOLDER,
+      subtitle: widget.subtitle?.call(groupName.value),
+      trailingRaw: NamidaPopupWrapper(
+        childrenDefault: () => [
+          NamidaPopupItem(
+            icon: Broken.add,
+            title: lang.ADD,
+            onTap: _onFolderAddTap,
+          ),
+          ...availableDirectoriesNames.keys.map(
+            (name) {
+              final title = name == '' ? lang.DEFAULT : name;
+              final icon = name == widget.playlistName
+                  ? Broken.music_playlist
+                  : name == ''
+                      ? Broken.folder_2
+                      : Broken.folder;
+              final count = availableDirectoriesNames[name];
+              final countText = count == null || count == 0 ? '' : " ($count)";
+              return NamidaPopupItem(
+                icon: icon,
+                title: "$title$countText",
+                onTap: () => onGroupNameChanged(name),
+              );
+            },
+          ),
+        ],
         child: Obx(
           (context) {
-            final groupName = _groupName.valueR;
+            final groupName = this.groupName.valueR;
+            final title = groupName == '' ? lang.DEFAULT : groupName;
+            final count = availableDirectoriesNames[groupName];
+            final countText = count == null || count == 0 ? '' : " ($count)";
             return Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  _getFolderIcon(groupName),
-                  size: 16.0,
-                ),
+                    groupName == widget.playlistName
+                        ? Broken.music_playlist
+                        : groupName == ''
+                            ? Broken.folder_2
+                            : Broken.folder,
+                    size: 18.0),
                 const SizedBox(width: 6.0),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: widget.maxTextWidth),
-                  child: NamidaText(
-                    _getFolderTitle(groupName),
-                    style: NText.medium,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: 0, maxWidth: context.width * 0.34),
+                    child: Text(
+                      "$title$countText",
+                      style: context.textTheme.displayMedium,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 2.0),
-                const Icon(
-                  Broken.arrow_down_2,
-                  size: 14.0,
-                ),
+                SizedBox(width: widget.trailingPadding),
               ],
             );
           },

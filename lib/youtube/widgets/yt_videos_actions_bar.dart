@@ -1,17 +1,15 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
+import 'package:share_plus/share_plus.dart';
 import 'package:youtipie/class/stream_info_item/stream_info_item.dart';
 import 'package:youtipie/class/youtipie_feed/playlist_basic_info.dart';
 
 import 'package:namida/class/route.dart';
 import 'package:namida/controller/player_controller.dart';
-import 'package:namida/core/constants.dart';
 import 'package:namida/core/enums.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
-import 'package:namida/core/ntheme.dart';
+import 'package:namida/core/namida_converter_ext.dart';
 import 'package:namida/core/translations/language.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
 import 'package:namida/youtube/class/youtube_id.dart';
@@ -40,7 +38,6 @@ class YTVideosActionBarOptions {
 }
 
 class YTVideosActionBar extends StatelessWidget {
-  final QueueSourceYoutubeID queueSource;
   final String title;
   final String Function()? urlBuilder;
   final List<YoutubeID>? Function() videosCallback;
@@ -51,7 +48,6 @@ class YTVideosActionBar extends StatelessWidget {
 
   const YTVideosActionBar({
     super.key,
-    required this.queueSource,
     required this.title,
     required this.urlBuilder,
     required this.videosCallback,
@@ -83,13 +79,13 @@ class YTVideosActionBar extends StatelessWidget {
   Future<void> _onShuffle() async {
     final videos = videosCallback();
     if (videos == null) return;
-    await Player.inst.playOrPause(0, videos, queueSource, shuffle: true);
+    await Player.inst.playOrPause(0, videos, QueueSource.others, shuffle: true);
   }
 
   Future<void> _onPlay() async {
     final videos = videosCallback();
     if (videos == null) return;
-    await Player.inst.playOrPause(0, videos, queueSource);
+    await Player.inst.playOrPause(0, videos, QueueSource.others);
   }
 
   Future<void> _onPlayNext() async {
@@ -118,11 +114,11 @@ class YTVideosActionBar extends StatelessWidget {
     final info = <String, String?>{};
 
     final infoLookup = infoLookupCallback?.call() ?? {};
-    for (var e in videos) {
+    videos.loop((e) {
       final id = e.id;
       ids.add(id);
       info[id] = infoLookup[id]?.title;
-    }
+    });
 
     showAddToPlaylistSheet(
       ids: ids,
@@ -130,53 +126,53 @@ class YTVideosActionBar extends StatelessWidget {
     );
   }
 
-  FutureOr<List<NamidaPopupItem>> getMenuItems() async {
+  List<NamidaPopupItem> getMenuItems() {
     final videos = videosCallback();
     final videosCount = videos?.length ?? 0;
-    final playAfterVid = menuOptions.playAfter ? await YTUtils.getPlayerAfterVideo() : null;
+    final playAfterVid = menuOptions.playAfter ? YTUtils.getPlayerAfterVideo() : null;
     final url = urlBuilder?.call();
     return [
       if (menuOptions.addToPlaylist)
         NamidaPopupItem(
           icon: Broken.music_playlist,
-          title: lang.addToPlaylist,
+          title: lang.ADD_TO_PLAYLIST,
           onTap: _onAddToPlaylist,
         ),
       if (url != null && url != '')
         NamidaPopupItem(
           icon: Broken.share,
-          title: lang.share,
-          onTap: () => NamidaUtils.shareUri(url),
+          title: lang.SHARE,
+          onTap: () => Share.share(url),
         ),
       if (menuOptions.download)
         NamidaPopupItem(
           icon: Broken.import,
-          title: lang.download,
+          title: lang.DOWNLOAD,
           onTap: _onDownloadTap,
         ),
       if (videosCount > 0) ...[
         if (menuOptions.shuffle)
           NamidaPopupItem(
             icon: Broken.shuffle,
-            title: "${lang.shuffle} ($videosCount)",
+            title: "${lang.SHUFFLE} ($videosCount)",
             onTap: _onShuffle,
           ),
         if (menuOptions.play)
           NamidaPopupItem(
             icon: Broken.play,
-            title: "${lang.play} ($videosCount)",
+            title: "${lang.PLAY} ($videosCount)",
             onTap: _onPlay,
           ),
         if (menuOptions.playNext)
           NamidaPopupItem(
             icon: Broken.next,
-            title: "${lang.playNext} ($videosCount)",
+            title: "${lang.PLAY_NEXT} ($videosCount)",
             onTap: _onPlayNext,
           ),
         if (playAfterVid != null)
           NamidaPopupItem(
             icon: Broken.hierarchy_square,
-            title: "${lang.playAfter}: ${playAfterVid.diff.displayVideoKeyword}",
+            title: "${lang.PLAY_AFTER}: ${playAfterVid.diff.displayVideoKeyword}",
             subtitle: playAfterVid.name,
             oneLinedSub: true,
             onTap: _onPlayAfter,
@@ -184,7 +180,7 @@ class YTVideosActionBar extends StatelessWidget {
         if (menuOptions.playLast)
           NamidaPopupItem(
             icon: Broken.play_cricle,
-            title: "${lang.playLast} ($videosCount)",
+            title: "${lang.PLAY_LAST} ($videosCount)",
             onTap: _onPlayLast,
           ),
       ],
@@ -193,64 +189,64 @@ class YTVideosActionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // final playAfterVid = barOptions.playAfter ? YTUtils.getPlayerAfterVideo() : null;
+    final playAfterVid = barOptions.playAfter ? YTUtils.getPlayerAfterVideo() : null;
     return Row(
       children: [
         if (barOptions.addToPlaylist)
           _ActionItem(
             icon: Broken.music_playlist,
-            tooltip: lang.addToPlaylist,
+            tooltip: lang.ADD_TO_PLAYLIST,
             onTap: _onAddToPlaylist,
           ),
         if (barOptions.download)
           _ActionItem(
             icon: Broken.import,
-            tooltip: lang.download,
+            tooltip: lang.DOWNLOAD,
             onTap: _onDownloadTap,
           ),
         if (barOptions.shuffle)
           _ActionItem(
             icon: Broken.shuffle,
-            tooltip: lang.shuffle,
+            tooltip: lang.SHUFFLE,
             onTap: _onShuffle,
           ),
         if (barOptions.play)
           _ActionItem(
             icon: Broken.play,
-            tooltip: lang.play,
+            tooltip: lang.PLAY,
             onTap: _onPlay,
           ),
         if (barOptions.playNext)
           _ActionItem(
             icon: Broken.next,
-            tooltip: lang.playNext,
+            tooltip: lang.PLAY_NEXT,
             onTap: _onPlayNext,
           ),
-        // if (playAfterVid != null)
-        //   _ActionItem(
-        //     icon: Broken.hierarchy_square,
-        //     tooltip: "${lang.playAfter}: ${playAfterVid.diff.displayVideoKeyword}",
-        //     onTap: _onPlayAfter,
-        //   ),
+        if (playAfterVid != null)
+          _ActionItem(
+            icon: Broken.hierarchy_square,
+            tooltip: "${lang.PLAY_AFTER}: ${playAfterVid.diff.displayVideoKeyword}",
+            onTap: _onPlayAfter,
+          ),
         if (barOptions.playLast)
           _ActionItem(
             icon: Broken.play_cricle,
-            tooltip: lang.playLast,
+            tooltip: lang.PLAY_LAST,
             onTap: _onPlayLast,
           ),
-
-        NamidaPopupWrapper(
-          openOnLongPress: false,
-          childrenDefault: getMenuItems,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 3.0),
-            child: NIcon(
-              Broken.more_2,
-              size: 24.0,
-              color: NColors.defaultIcon(),
+        if (getMenuItems().isNotEmpty)
+          NamidaPopupWrapper(
+            openOnLongPress: false,
+            childrenDefault: getMenuItems,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3.0),
+              child: Icon(
+                Broken.more_2,
+                size: 24.0,
+                color: context.defaultIconColor(),
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -272,7 +268,7 @@ class _ActionItem extends StatelessWidget {
     return NamidaIconButton(
       iconSize: 22.0,
       horizontalPadding: 6.0,
-      iconColor: NColors.defaultIcon(),
+      iconColor: context.defaultIconColor(),
       icon: icon,
       tooltip: () => tooltip,
       onPressed: onTap,

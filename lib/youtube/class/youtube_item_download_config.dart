@@ -1,15 +1,9 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 
 import 'package:youtipie/class/stream_info_item/stream_info_item.dart';
 import 'package:youtipie/class/streams/audio_stream.dart';
 import 'package:youtipie/class/streams/video_stream.dart';
-import 'package:youtipie/class/youtipie_feed/playlist_basic_info.dart';
 
-import 'package:namida/class/faudiomodel.dart';
-import 'package:namida/class/media_chapter.dart';
-import 'package:namida/controller/ffmpeg_controller.dart';
 import 'package:namida/core/utils.dart';
 import 'package:namida/youtube/class/download_task_base.dart';
 
@@ -33,20 +27,6 @@ class YoutubeItemDownloadConfig {
   final int? originalIndex;
   final int? totalLength;
   final String? playlistId;
-  final PlaylistBasicInfo? playlistInfo;
-  final DateTime? addedAt;
-
-  final bool? addAudioToLocalLibrary;
-  final bool? autoExtractTitleAndArtist;
-  final bool? keepCachedVersionsIfDownloaded;
-  final bool? downloadFilesWriteUploadDate;
-  final bool? deleteOldFile;
-  final bool? removeSponsorSegments;
-  final bool? splitByChapters;
-  final YoutubeDownloadChapter? chapter;
-  final List<String>? sponsorSegmentsCategories;
-  final String? localPlaylistName;
-  final bool cacheOnly;
 
   YoutubeItemDownloadConfig({
     required this.id,
@@ -64,52 +44,7 @@ class YoutubeItemDownloadConfig {
     required this.originalIndex,
     required this.totalLength,
     required this.playlistId,
-    required this.playlistInfo,
-    required DateTime? addedAt,
-    required this.addAudioToLocalLibrary,
-    required this.autoExtractTitleAndArtist,
-    required this.keepCachedVersionsIfDownloaded,
-    required this.downloadFilesWriteUploadDate,
-    required this.deleteOldFile,
-    required this.removeSponsorSegments,
-    required this.splitByChapters,
-    required this.chapter,
-    required this.sponsorSegmentsCategories,
-    required this.localPlaylistName,
-    required this.cacheOnly,
-  }) : _filename = filename.obs,
-       this.addedAt = addedAt ?? DateTime.now();
-
-  YoutubeItemDownloadConfig.cache({
-    required this.id,
-    required this.groupName,
-    required String title,
-    required this.streamInfoItem,
-    required bool audioOnly,
-  }) : _filename = DownloadTaskFilename.create(initialFilename: title).obs,
-       ffmpegTags = {},
-       videoStream = null,
-       audioStream = null,
-       prefferedVideoQualityID = null,
-       prefferedAudioQualityID = null,
-       fetchMissingAudio = true,
-       fetchMissingVideo = !audioOnly,
-       originalIndex = null,
-       totalLength = null,
-       playlistId = null,
-       playlistInfo = null,
-       addedAt = DateTime.now(),
-       addAudioToLocalLibrary = null,
-       autoExtractTitleAndArtist = null,
-       keepCachedVersionsIfDownloaded = null,
-       downloadFilesWriteUploadDate = null,
-       deleteOldFile = null,
-       removeSponsorSegments = null,
-       splitByChapters = null,
-       chapter = null,
-       sponsorSegmentsCategories = null,
-       localPlaylistName = null,
-       cacheOnly = true;
+  }) : _filename = filename.obs;
 
   /// Using this method is restricted only for the function that will rename all the other instances in other parts.
   @protected
@@ -132,14 +67,11 @@ class YoutubeItemDownloadConfig {
       streamInfoItem = StreamInfoItem.fromMap(map['streamInfoItem']);
     } catch (_) {}
 
-    final fileDateMS = map['fileDate'] as int?;
-    final fileDate = fileDateMS == null || fileDateMS == 0 ? null : DateTime.fromMillisecondsSinceEpoch(fileDateMS); // -- 0: unknown dates used to be saved as 1970
-
     return YoutubeItemDownloadConfig(
-      id: DownloadTaskVideoId(videoId: map['id'] ?? ''),
+      id: DownloadTaskVideoId(videoId: map['id'] ?? 'UNKNOWN_ID'),
       filename: DownloadTaskFilename.fromMap(map['filename']),
       groupName: DownloadTaskGroupName(groupName: map['groupName'] ?? ''),
-      fileDate: fileDate,
+      fileDate: DateTime.fromMillisecondsSinceEpoch(map['fileDate'] ?? 0),
       ffmpegTags: (map['ffmpegTags'] as Map<String, dynamic>?)?.cast() ?? {},
       videoStream: vids,
       audioStream: auds,
@@ -151,19 +83,6 @@ class YoutubeItemDownloadConfig {
       originalIndex: map['index'],
       totalLength: map['totalLength'],
       playlistId: map['playlistId'],
-      playlistInfo: map['playlistInfo'] == null ? null : PlaylistBasicInfo.fromMap(map['playlistInfo']),
-      addedAt: map['addedAt'] is int ? DateTime.fromMicrosecondsSinceEpoch(map['addedAt'] as int) : null,
-      addAudioToLocalLibrary: map['addAudioToLocalLibrary'] as bool?,
-      autoExtractTitleAndArtist: map['autoExtractTitleAndArtist'] as bool?,
-      keepCachedVersionsIfDownloaded: map['keepCachedVersionsIfDownloaded'] as bool?,
-      downloadFilesWriteUploadDate: map['downloadFilesWriteUploadDate'] as bool?,
-      deleteOldFile: map['deleteOldFile'] as bool?,
-      removeSponsorSegments: map['removeSponsorSegments'] as bool?,
-      splitByChapters: map['splitByChapters'] as bool?,
-      chapter: map['chapter'] is Map ? YoutubeDownloadChapter.fromMap(map['chapter'] as Map) : null,
-      sponsorSegmentsCategories: (map['sponsorSegmentsCategories'] as List?)?.cast<String>(),
-      localPlaylistName: map['localPlaylistName'] as String?,
-      cacheOnly: map['cacheOnly'] == true,
     );
   }
 
@@ -184,31 +103,16 @@ class YoutubeItemDownloadConfig {
       'index': originalIndex,
       'totalLength': totalLength,
       'playlistId': playlistId,
-      'playlistInfo': playlistInfo?.toMap(),
-      'addedAt': addedAt?.microsecondsSinceEpoch,
-      'addAudioToLocalLibrary': ?addAudioToLocalLibrary,
-      'autoExtractTitleAndArtist': ?autoExtractTitleAndArtist,
-      'keepCachedVersionsIfDownloaded': ?keepCachedVersionsIfDownloaded,
-      'downloadFilesWriteUploadDate': ?downloadFilesWriteUploadDate,
-      'deleteOldFile': ?deleteOldFile,
-      'removeSponsorSegments': ?removeSponsorSegments,
-      'splitByChapters': ?splitByChapters,
-      'chapter': ?chapter?.toMap(),
-      'sponsorSegmentsCategories': ?sponsorSegmentsCategories,
-      'localPlaylistName': ?localPlaylistName,
-      if (cacheOnly) 'cacheOnly': true,
     };
   }
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other is! YoutubeItemDownloadConfig) return false;
+  bool operator ==(covariant YoutubeItemDownloadConfig other) {
     return id == other.id && groupName == other.groupName && filename == other.filename;
   }
 
-  /// only [id], [groupName] && [filename] are matched. [filename] hashes by its immutable
-  /// key, so this stays stable across [rename].
+  /// only [id], [groupName] && [filename] are matched, since map lookup will
+  /// recognize this and update accordingly
   @override
   int get hashCode => id.videoId.hashCode ^ groupName.hashCode ^ filename.hashCode;
 }
@@ -230,19 +134,6 @@ extension YoutubeItemDownloadConfigUtils on YoutubeItemDownloadConfig {
     int? originalIndex,
     int? totalLength,
     String? playlistId,
-    PlaylistBasicInfo? playlistInfo,
-    DateTime? addedAt,
-    bool? addAudioToLocalLibrary,
-    bool? autoExtractTitleAndArtist,
-    bool? keepCachedVersionsIfDownloaded,
-    bool? downloadFilesWriteUploadDate,
-    bool? deleteOldFile,
-    bool? removeSponsorSegments,
-    bool? splitByChapters,
-    YoutubeDownloadChapter? chapter,
-    List<String>? sponsorSegmentsCategories,
-    String? localPlaylistName,
-    bool? cacheOnly,
   }) {
     return YoutubeItemDownloadConfig(
       id: id ?? this.id,
@@ -260,110 +151,6 @@ extension YoutubeItemDownloadConfigUtils on YoutubeItemDownloadConfig {
       originalIndex: originalIndex ?? this.originalIndex,
       totalLength: totalLength ?? this.totalLength,
       playlistId: playlistId ?? this.playlistId,
-      playlistInfo: playlistInfo ?? this.playlistInfo,
-      addedAt: addedAt ?? this.addedAt,
-      addAudioToLocalLibrary: addAudioToLocalLibrary ?? this.addAudioToLocalLibrary,
-      autoExtractTitleAndArtist: autoExtractTitleAndArtist ?? this.autoExtractTitleAndArtist,
-      keepCachedVersionsIfDownloaded: keepCachedVersionsIfDownloaded ?? this.keepCachedVersionsIfDownloaded,
-      downloadFilesWriteUploadDate: downloadFilesWriteUploadDate ?? this.downloadFilesWriteUploadDate,
-      deleteOldFile: deleteOldFile ?? this.deleteOldFile,
-      removeSponsorSegments: removeSponsorSegments ?? this.removeSponsorSegments,
-      splitByChapters: splitByChapters ?? this.splitByChapters,
-      chapter: chapter ?? this.chapter,
-      sponsorSegmentsCategories: sponsorSegmentsCategories ?? this.sponsorSegmentsCategories,
-      localPlaylistName: localPlaylistName ?? this.localPlaylistName,
-      cacheOnly: cacheOnly ?? this.cacheOnly,
     );
-  }
-
-  FTags buildTagsValues({
-    required String path,
-    required File? thumbnailFile,
-    ({String title, String album, String trackNumber, String trackTotal})? chapterOverrides,
-    List<MediaChapter>? chapters,
-  }) {
-    final ffmpegTags = this.ffmpegTags;
-    final rating = ffmpegTags[FFMPEGTagField.rating.tagKey];
-    return FTags(
-      path: path,
-      artwork: FArtwork(file: thumbnailFile),
-      title: chapterOverrides?.title ?? ffmpegTags[FFMPEGTagField.title.tagKey],
-      album: chapterOverrides?.album ?? ffmpegTags[FFMPEGTagField.album.tagKey],
-      albumArtist: ffmpegTags[FFMPEGTagField.albumArtist.tagKey],
-      artist: ffmpegTags[FFMPEGTagField.artist.tagKey],
-      composer: ffmpegTags[FFMPEGTagField.composer.tagKey],
-      genre: ffmpegTags[FFMPEGTagField.genre.tagKey],
-      style: ffmpegTags[FFMPEGTagField.style.tagKey],
-      trackNumber: chapterOverrides?.trackNumber ?? ffmpegTags[FFMPEGTagField.trackNumber.tagKey],
-      trackTotal: chapterOverrides?.trackTotal ?? ffmpegTags[FFMPEGTagField.trackTotal.tagKey],
-      discNumber: ffmpegTags[FFMPEGTagField.discNumber.tagKey],
-      discTotal: ffmpegTags[FFMPEGTagField.discTotal.tagKey],
-      lyrics: ffmpegTags[FFMPEGTagField.lyrics.tagKey],
-      comment: ffmpegTags[FFMPEGTagField.comment.tagKey],
-      description: ffmpegTags[FFMPEGTagField.description.tagKey],
-      synopsis: ffmpegTags[FFMPEGTagField.synopsis.tagKey],
-      year: ffmpegTags[FFMPEGTagField.year.tagKey],
-      language: ffmpegTags[FFMPEGTagField.language.tagKey],
-      lyricist: ffmpegTags[FFMPEGTagField.lyricist.tagKey],
-      mood: ffmpegTags[FFMPEGTagField.mood.tagKey],
-      rating: rating,
-      remixer: ffmpegTags[FFMPEGTagField.remixer.tagKey],
-      tags: ffmpegTags[FFMPEGTagField.tags.tagKey],
-      country: ffmpegTags[FFMPEGTagField.country.tagKey],
-      recordLabel: ffmpegTags[FFMPEGTagField.recordLabel.tagKey],
-      releaseType: ffmpegTags[FFMPEGTagField.releaseType.tagKey],
-      ratingPercentage: FTags.ratingToPercentage(rating),
-      djmixer: null,
-      mixer: null,
-      tempo: null,
-      bpm: null,
-      musicalKey: null,
-      gainData: null,
-      sortInfo: FTagsSortInfo.orNull(
-        title: ffmpegTags[FFMPEGTagField.titleSort.tagKey],
-        album: ffmpegTags[FFMPEGTagField.albumSort.tagKey],
-        albumArtist: ffmpegTags[FFMPEGTagField.albumArtistSort.tagKey],
-        artist: ffmpegTags[FFMPEGTagField.artistSort.tagKey],
-        composer: ffmpegTags[FFMPEGTagField.composerSort.tagKey],
-      ),
-      chapters: chapters,
-    );
-  }
-}
-
-/// [endMS] is null for the last chapter.
-class YoutubeDownloadChapter {
-  final int startMS;
-  final int? endMS;
-  final String title;
-  final int number;
-  final int total;
-
-  const YoutubeDownloadChapter({
-    required this.startMS,
-    required this.endMS,
-    required this.title,
-    required this.number,
-    required this.total,
-  });
-
-  factory YoutubeDownloadChapter.fromMap(Map map) {
-    return YoutubeDownloadChapter(
-      startMS: map['startMS'] as int? ?? 0,
-      endMS: map['endMS'] as int?,
-      title: map['title'] as String? ?? '',
-      number: map['number'] as int? ?? 1,
-      total: map['total'] as int? ?? 1,
-    );
-  }
-
-  Map<String, dynamic> toMap() {
-    return {
-      'startMS': startMS,
-      'endMS': ?endMS,
-      'title': title,
-      'number': number,
-      'total': total,
-    };
   }
 }

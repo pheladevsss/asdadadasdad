@@ -1,51 +1,49 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:history_manager/history_manager.dart';
+import 'package:nampack/core/main_utils.dart';
 import 'package:playlist_manager/module/playlist_id.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:youtipie/class/comments/comment_info_item.dart';
 import 'package:youtipie/class/comments/comment_info_item_base.dart';
 import 'package:youtipie/class/result_wrapper/comment_reply_result.dart';
 import 'package:youtipie/class/result_wrapper/comment_result.dart';
-import 'package:youtipie/class/result_wrapper/notification_result.dart';
 import 'package:youtipie/class/stream_info_item/stream_info_item.dart';
 import 'package:youtipie/class/streams/audio_stream.dart';
 import 'package:youtipie/class/streams/video_stream.dart';
 import 'package:youtipie/class/streams/video_streams_result.dart';
 import 'package:youtipie/class/videos/video_result.dart';
 import 'package:youtipie/class/youtipie_feed/playlist_basic_info.dart';
-import 'package:youtipie/core/enum.dart';
 import 'package:youtipie/core/url_utils.dart';
 import 'package:youtipie/youtipie.dart';
 
 import 'package:namida/class/file_parts.dart';
 import 'package:namida/class/route.dart';
-import 'package:namida/controller/audio_cache_controller.dart';
-import 'package:namida/controller/bookmarks_controller.dart';
+import 'package:namida/class/video.dart';
 import 'package:namida/controller/current_color.dart';
 import 'package:namida/controller/edit_delete_controller.dart';
 import 'package:namida/controller/ffmpeg_controller.dart';
+import 'package:namida/controller/indexer_controller.dart';
 import 'package:namida/controller/miniplayer_controller.dart';
 import 'package:namida/controller/navigator_controller.dart';
 import 'package:namida/controller/player_controller.dart';
 import 'package:namida/controller/settings_controller.dart';
+import 'package:namida/controller/storage_cache_manager.dart';
 import 'package:namida/controller/thumbnail_manager.dart';
 import 'package:namida/controller/video_controller.dart';
 import 'package:namida/core/constants.dart';
-import 'package:namida/core/dimensions.dart';
 import 'package:namida/core/enums.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/functions.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
-import 'package:namida/core/ntheme.dart';
 import 'package:namida/core/translations/language.dart';
 import 'package:namida/core/utils.dart';
 import 'package:namida/main.dart';
-import 'package:namida/ui/dialogs/bookmarks_sheet.dart';
-import 'package:namida/ui/dialogs/clear_cache_dialog.dart';
-import 'package:namida/ui/dialogs/track_stats_dialog.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
-import 'package:namida/ui/widgets/history_listens_navigation.dart';
-import 'package:namida/youtube/class/download_task_base.dart';
+import 'package:namida/ui/widgets/settings/extra_settings.dart';
 import 'package:namida/youtube/class/youtube_id.dart';
 import 'package:namida/youtube/controller/youtube_account_controller.dart';
 import 'package:namida/youtube/controller/youtube_controller.dart';
@@ -62,7 +60,6 @@ import 'package:namida/youtube/pages/user/youtube_account_manage_page.dart';
 import 'package:namida/youtube/pages/yt_channel_subpage.dart';
 import 'package:namida/youtube/pages/yt_history_page.dart';
 import 'package:namida/youtube/pages/yt_playlist_download_subpage.dart';
-import 'package:namida/youtube/pages/yt_playlist_subpage.dart';
 import 'package:namida/youtube/widgets/video_info_dialog.dart';
 import 'package:namida/youtube/widgets/yt_thumbnail.dart';
 
@@ -72,8 +69,6 @@ class YTUtils {
   const YTUtils();
 
   static const comments = _YTUtilsCommentActions();
-
-  static final historyListensNavigation = Rxn<HistoryListensNavigation>();
 
   static void expandMiniplayer() {
     final st = MiniPlayerController.inst.ytMiniplayerKey.currentState;
@@ -99,39 +94,10 @@ class YTUtils {
     List<int> overrideListens = const [],
     bool displayCacheIcons = true,
     double? fontMultiplier,
-    required RxBaseCore<LikeStatus?>? likeStatusRx,
   }) {
-    final listens = overrideListens.isNotEmpty ? overrideListens : YoutubeHistoryController.inst.topTracksMapListens.value[videoId] ?? [];
+    iconsColor ??= context.theme.iconTheme.color;
+    final listens = overrideListens.isNotEmpty ? overrideListens : YoutubeHistoryController.inst.topTracksMapListens[videoId] ?? [];
     return [
-      if (likeStatusRx != null) ...[
-        ObxO(
-          rx: likeStatusRx,
-          builder: (context, likeStatus) {
-            if (likeStatus == null) return const SizedBox();
-            final (bool isFilled, IconData likedIcon, IconData normalIcon) = switch (likeStatus) {
-              LikeStatus.liked => (true, Broken.like_filled, Broken.like_1),
-              LikeStatus.disliked => (true, Broken.dislike_filled, Broken.dislike),
-              LikeStatus.undefined || LikeStatus.unknown => (false, Broken.like_filled, Broken.like_1),
-            };
-            return NBuilder(
-              builder: (context, colors) {
-                final baseColor = iconsColor ?? colors.icon;
-                final likeButtonColor = baseColor.withOpacityExt(likeStatus == LikeStatus.unknown ? 0.1 : 0.6);
-                return NamidaRawLikeButton(
-                  isLiked: isFilled,
-                  likedIcon: likedIcon,
-                  normalIcon: normalIcon,
-                  enabledColor: likeButtonColor,
-                  disabledColor: likeButtonColor,
-                  size: 14.0,
-                  removeConfirmationAction: null,
-                  onTap: null,
-                );
-              },
-            );
-          },
-        ),
-      ],
       if (listens.isNotEmpty)
         Material(
           type: MaterialType.transparency,
@@ -141,62 +107,63 @@ class YTUtils {
             onTap: () => showVideoListensDialog(videoId),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 5.0, vertical: 1.0), // extra hittest margin
-              child: NDecoratedBox(
-                decoration: (colors) => BoxDecoration(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(6.0.multipliedRadius),
-                  color: colors.scaffold.withOpacityExt(0.5),
+                  color: context.theme.scaffoldBackgroundColor.withValues(alpha: 0.5),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 1.0),
                   child: Text(
                     listens.length.formatDecimal(),
                     style: fontMultiplier != null
-                        ? NText.small.of(context).copyWith(fontSize: (NText.small.of(context).fontSize ?? 12.0) * fontMultiplier)
-                        : NText.small.of(context),
+                        ? context.textTheme.displaySmall?.copyWith(fontSize: (context.textTheme.displaySmall?.fontSize ?? 12.0) * fontMultiplier)
+                        : context.textTheme.displaySmall,
                   ),
                 ),
               ),
             ),
           ),
-        )
-      else
-        const SizedBox(width: 5.0),
-
+        ),
       if (displayCacheIcons) ...[
         Tooltip(
-          message: lang.videoCache,
-          child: _CacheStatusIcon(
-            icon: Broken.video,
-            isCached: VideoController.inst.hasNVCachedFromID(videoId),
-            iconsColor: iconsColor,
+          message: lang.VIDEO_CACHE,
+          child: Icon(
+            Broken.video,
+            size: 15.0,
+            color: iconsColor?.withValues(
+              alpha: VideoController.inst.hasNVCachedFromID(videoId) ? 0.6 : 0.1,
+            ),
           ),
         ),
         const SizedBox(width: 4.0),
         Tooltip(
-          message: lang.audioCache,
-          child: _CacheStatusIcon(
-            icon: Broken.audio_square,
-            isCached: AudioCacheController.inst.isAvailableOffline(videoId),
-            iconsColor: iconsColor,
+          message: lang.AUDIO_CACHE,
+          child: Icon(
+            Broken.audio_square,
+            size: 15.0,
+            color: iconsColor?.withValues(
+              alpha: Player.inst.audioCacheMap[videoId]?.isNotEmpty == true || Indexer.inst.allTracksMappedByYTID[videoId]?.isNotEmpty == true ? 0.6 : 0.1,
+            ),
           ),
         ),
       ],
     ];
   }
 
-  static NamidaPopupItem _getPlayAllTile({required QueueSourceYoutubeID queueSource, required Iterable<YoutubeID> videos, required bool showPlayAllReverse}) {
+  static _getPlayAllTile({required Iterable<YoutubeID> videos, required bool showPlayAllReverse}) {
     return NamidaPopupItem(
       icon: Broken.play_circle,
-      title: lang.playAll,
-      onTap: () => Player.inst.playOrPause(0, videos, queueSource),
+      title: lang.PLAY_ALL,
+      onTap: () => Player.inst.playOrPause(0, videos, QueueSource.others),
       trailing: showPlayAllReverse
           ? IconButton(
-              style: const ButtonStyle(
+              style: ButtonStyle(
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
               ),
-              tooltip: "${lang.playAll} (${lang.reverseOrder})",
-              icon: const StackedIcon(
+              tooltip: "${lang.PLAY_ALL} (${lang.REVERSE_ORDER})",
+              icon: StackedIcon(
                 baseIcon: Broken.play_cricle,
                 secondaryIcon: Broken.arrow_swap,
                 iconSize: 20.0,
@@ -205,61 +172,21 @@ class YTUtils {
               iconSize: 20.0,
               onPressed: () {
                 NamidaNavigator.inst.popMenu();
-                Player.inst.playOrPause(0, videos.toFixedList().reversed, queueSource);
+                Player.inst.playOrPause(0, videos.toList().reversed, QueueSource.others);
               },
             )
           : null,
     );
   }
 
-  static Future<List<NamidaPopupItem>> getPlaylistMenuItems({
-    required BuildContext context,
-    required YoutubePlaylist playlist,
-    required QueueSourceYoutubeID queueSource,
-  }) async {
-    final isPinned = playlist.isPinned;
-    final playlistItems = playlist.isFav
-        ? const <NamidaPopupItem>[]
-        : [
-            NamidaPopupItem(
-              icon: Broken.tag,
-              title: '${lang.tags}/${lang.moods}',
-              onTap: () => showSetPlaylistsTagsDialog(
-                manager: YoutubePlaylistController.inst,
-                playlistsNames: [playlist.name],
-              ),
-            ),
-            NamidaPopupItem(
-              icon: isPinned ? Broken.paperclip_2 : Broken.paperclip,
-              title: isPinned ? lang.unpin : lang.pin,
-              onTap: () => YoutubePlaylistController.inst.updatePlaylistMetadata(playlist.name, isPinned: !isPinned),
-            ),
-            NamidaPopupItem(
-              icon: Broken.edit_2,
-              title: lang.edit,
-              onTap: () => playlist.showRenamePlaylistSheet(playlistName: playlist.name),
-            ),
-          ];
-    return getVideosMenuItems(
-      queueSource: queueSource,
-      context: context,
-      videos: playlist.tracks,
-      playlistName: '',
-      playlistToRemove: playlist,
-      playlistItems: playlistItems,
-    );
-  }
-
-  static Future<List<NamidaPopupItem>> getVideosMenuItems({
-    required QueueSourceYoutubeID queueSource,
+  static List<NamidaPopupItem> getVideosMenuItems({
     required BuildContext context,
     required List<YoutubeID> videos,
     required String playlistName,
     YoutubePlaylist? playlistToRemove,
-    List<NamidaPopupItem> playlistItems = const [],
     bool showPlayAllReverse = true,
-  }) async {
-    final playAfterVid = await getPlayerAfterVideo();
+  }) {
+    final playAfterVid = getPlayerAfterVideo();
 
     final setPriorityChipController = SetVideosPriorityChipController();
     final setPriorityChip = SetVideosPriorityChip(
@@ -274,39 +201,39 @@ class YTUtils {
     return [
       NamidaPopupItem(
         icon: Broken.music_library_2,
-        title: lang.addToPlaylist,
+        title: lang.ADD_TO_PLAYLIST,
         onTap: () {
           showAddToPlaylistSheet(ids: videos.map((e) => e.id), idsNamesLookup: {});
         },
       ),
       NamidaPopupItem(
         icon: Broken.share,
-        title: lang.share,
+        title: lang.SHARE,
         onTap: videos.shareVideos,
       ),
       if (videos.length > 1)
-        YTUtils._getPlayAllTile(queueSource: queueSource, videos: videos, showPlayAllReverse: showPlayAllReverse)
+        YTUtils._getPlayAllTile(videos: videos, showPlayAllReverse: showPlayAllReverse)
       else
         NamidaPopupItem(
           icon: Broken.play,
-          title: lang.play,
-          onTap: () => Player.inst.playOrPause(0, videos, queueSource),
+          title: lang.PLAY,
+          onTap: () => Player.inst.playOrPause(0, videos, QueueSource.others),
         ),
       if (videos.length > 1)
         NamidaPopupItem(
           icon: Broken.shuffle,
-          title: lang.shuffle,
-          onTap: () => Player.inst.playOrPause(0, videos, queueSource, shuffle: true),
+          title: lang.SHUFFLE,
+          onTap: () => Player.inst.playOrPause(0, videos, QueueSource.others, shuffle: true),
         ),
       NamidaPopupItem(
         icon: Broken.next,
-        title: lang.playNext,
+        title: lang.PLAY_NEXT,
         onTap: () => Player.inst.addToQueue(videos, insertNext: true),
       ),
       if (playAfterVid != null)
         NamidaPopupItem(
           icon: Broken.hierarchy_square,
-          title: '${lang.playAfter}: ${playAfterVid.diff.displayVideoKeyword}',
+          title: '${lang.PLAY_AFTER}: ${playAfterVid.diff.displayVideoKeyword}',
           subtitle: playAfterVid.name,
           oneLinedSub: true,
           onTap: () {
@@ -315,57 +242,43 @@ class YTUtils {
         ),
       NamidaPopupItem(
         icon: Broken.play_cricle,
-        title: lang.playLast,
+        title: lang.PLAY_LAST,
         onTap: () => Player.inst.addToQueue(videos, insertNext: false),
       ),
       if (playlistName != '')
         NamidaPopupItem(
           icon: Broken.trash,
-          title: lang.removeFromPlaylist,
+          title: lang.REMOVE_FROM_PLAYLIST,
           subtitle: playlistName.translatePlaylistName(),
           onTap: () => YTUtils.onRemoveVideosFromPlaylist(k_PLAYLIST_NAME_HISTORY, videos),
         ),
-      ...playlistItems,
       if (playlistToRemove != null)
         NamidaPopupItem(
           icon: Broken.trash,
-          title: lang.deletePlaylist,
+          title: lang.DELETE_PLAYLIST,
           onTap: () => playlistToRemove.promptDelete(name: playlistToRemove.name),
         ),
       NamidaPopupItem(
-        icon: Broken.document_download,
-        title: lang.cache,
-        onTap: () => YTPlaylistDownloadPage(
-          ids: videos,
-          playlistName: playlistToRemove?.name ?? playlistName,
-          infoLookup: const {},
-          playlistInfo: null,
-          cacheOnly: true,
-        ).navigate(),
-      ),
-      NamidaPopupItem(
         icon: Broken.bill,
-        title: lang.priority,
+        title: lang.PRIORITY,
         trailing: setPriorityChip,
         onTap: setPriorityChipController.showMenu,
       ),
     ];
   }
 
-  static Future<List<NamidaPopupItem>> getVideoCardMenuItemsForCurrentlyPlaying({
-    required QueueSourceYoutubeID queueSource,
+  static List<NamidaPopupItem> getVideoCardMenuItemsForCurrentlyPlaying({
+    required BuildContext context,
     required Rx<int> numberOfRepeats,
     required String videoId,
     required String? videoTitle,
     required String? channelID,
     required bool displayGoToChannel,
     required bool displayCopyUrl,
-  }) async {
+  }) {
     final currentItem = Player.inst.currentItem.value;
     NamidaPopupItem? repeatForWidget;
-    NamidaPopupItem? bookmarksItem;
-    final defaultItems = await YTUtils.getVideoCardMenuItems(
-      queueSource: queueSource,
+    final defaultItems = YTUtils.getVideoCardMenuItems(
       downloadIndex: null,
       totalLength: null,
       streamInfoItem: null,
@@ -385,32 +298,34 @@ class YTUtils {
         title: '',
         titleBuilder: (style) => Obx(
           (context) => Text(
-            lang.repeatForNTimes(number: numberOfRepeats.valueR),
+            lang.REPEAT_FOR_N_TIMES.replaceFirst('_NUM_', numberOfRepeats.valueR.toString()),
             style: style,
           ),
         ),
         onTap: () {
-          Player.inst.setRepeatMode(PlayerRepeatMode.forNtimes, times: numberOfRepeats.value);
+          settings.player.save(repeatMode: RepeatMode.forNtimes);
+          Player.inst.updateNumberOfRepeats(numberOfRepeats.value);
         },
-        trailing: NumberOfRepeatsWidgetProvider(
-          numberOfRepeatsRx: numberOfRepeats,
-          iconColor: null,
-          iconSize: 18.0,
-          horizontalPadding: 4.0,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            NamidaIconButton(
+              icon: Broken.minus_cirlce,
+              onPressed: () => numberOfRepeats.value = (numberOfRepeats.value - 1).clamp(1, 20),
+              iconSize: 20.0,
+            ),
+            NamidaIconButton(
+              icon: Broken.add_circle,
+              onPressed: () => numberOfRepeats.value = (numberOfRepeats.value + 1).clamp(1, 20),
+              iconSize: 20.0,
+            ),
+          ],
         ),
       );
-      final bookmarksCount = BookmarksController.inst.currentBookmarks.value.length;
-      if (bookmarksCount > 0) {
-        bookmarksItem = NamidaPopupItem(
-          icon: Broken.book_saved,
-          title: '${lang.bookmarks}: $bookmarksCount',
-          onTap: () => showBookmarksSheet(currentItem),
-        );
-      }
     }
     final clearItem = NamidaPopupItem(
       icon: Broken.broom,
-      title: lang.clear,
+      title: lang.CLEAR,
       trailing: SetVideosPriorityChip(
         smaller: true,
         totalCount: 1,
@@ -419,23 +334,22 @@ class YTUtils {
         onChanged: (_) {},
       ),
       onTap: () {
-        showClearCacheDialog(videoIds: [videoId]);
+        const YTUtils().showVideoClearDialog(context, videoId);
       },
     );
 
     final items = <NamidaPopupItem>[];
     items.addAll(defaultItems);
     if (repeatForWidget != null) items.add(repeatForWidget);
-    if (bookmarksItem != null) items.add(bookmarksItem);
     items.add(clearItem);
     return items;
   }
 
-  static void showCopyItemsDialog(String videoId) async {
+  static void showCopyItemsDialog(String videoId) {
     final videoLink = YTUrlUtils.buildVideoUrl(videoId);
     String? videoLinkTimeStamp;
-    final title = await YoutubeInfoController.utils.getVideoName(videoId) ?? '';
-    final channelTitle = await YoutubeInfoController.utils.getVideoChannelName(videoId) ?? '';
+    final title = YoutubeInfoController.utils.getVideoName(videoId) ?? '';
+    final channelTitle = YoutubeInfoController.utils.getVideoChannelName(videoId) ?? '';
 
     if (videoId == Player.inst.currentVideo?.id) {
       int currentSeconds = Player.inst.nowPlayingPosition.value ~/ 1000;
@@ -445,18 +359,20 @@ class YTUtils {
     }
 
     void copy(String text) {
-      NamidaUtils.copyToClipboard(
-        content: text,
+      Clipboard.setData(ClipboardData(text: text));
+      snackyy(
+        title: lang.COPIED_TO_CLIPBOARD,
         message: text.replaceAll('\n', ' '),
         maxLinesMessage: 2,
         leftBarIndicatorColor: CurrentColor.inst.miniplayerColor,
+        top: false,
       );
       NamidaNavigator.inst.closeDialog();
     }
 
     NamidaNavigator.inst.navigateDialog(
       dialog: CustomBlurryDialog(
-        title: lang.copy,
+        title: lang.COPY,
         actions: const [
           DoneButton(),
         ],
@@ -464,33 +380,33 @@ class YTUtils {
           mainAxisSize: MainAxisSize.min,
           children: [
             CustomListTile(
-              title: lang.title,
+              title: lang.TITLE,
               subtitle: title,
               onTap: () => copy(title),
             ),
             CustomListTile(
-              title: lang.channel,
+              title: lang.CHANNEL,
               subtitle: channelTitle,
               onTap: () => copy(channelTitle),
             ),
             CustomListTile(
-              title: "${lang.channel} + ${lang.title}",
+              title: "${lang.CHANNEL} + ${lang.TITLE}",
               subtitle: '$channelTitle $title',
               onTap: () => copy('$channelTitle $title'),
             ),
             CustomListTile(
-              title: lang.link,
+              title: lang.LINK,
               subtitle: videoLink,
               onTap: () => copy(videoLink),
             ),
             if (videoLinkTimeStamp != null)
               CustomListTile(
-                title: "${lang.link} + ${lang.seconds}",
+                title: "${lang.LINK} + ${lang.SECONDS}",
                 subtitle: videoLinkTimeStamp,
                 onTap: () => copy(videoLinkTimeStamp!),
               ),
             CustomListTile(
-              title: lang.video,
+              title: lang.VIDEO,
               subtitle: videoId,
               onTap: () => copy(videoId),
             ),
@@ -503,13 +419,17 @@ class YTUtils {
   static NamidaPopupItem getVideoCopyItemsPopupItem(String videoId) {
     return NamidaPopupItem(
       icon: Broken.copy,
-      title: lang.copy,
+      title: lang.COPY,
       onTap: () {
         final videoLink = YTUrlUtils.buildVideoUrl(videoId);
         final text = videoLink;
-        NamidaUtils.copyToClipboard(
-          content: text,
+        Clipboard.setData(ClipboardData(text: text));
+        snackyy(
+          title: lang.COPIED_TO_CLIPBOARD,
+          message: text,
           maxLinesMessage: 2,
+          leftBarIndicatorColor: CurrentColor.inst.color,
+          top: false,
         );
       },
       onLongPress: () => YTUtils.showCopyItemsDialog(videoId),
@@ -518,7 +438,7 @@ class YTUtils {
         children: [
           Expanded(
             child: Text(
-              lang.copy,
+              lang.COPY,
               style: style,
             ),
           ),
@@ -529,9 +449,9 @@ class YTUtils {
             iconSize: 18.0,
             onPressed: () {
               final videoLink = YTUrlUtils.buildVideoUrl(videoId);
-              NamidaUtils.shareUri(videoLink);
+              Share.share(videoLink);
             },
-          ),
+          )
         ],
       ),
     );
@@ -554,14 +474,11 @@ class YTUtils {
     return null;
   }
 
-  static Future<List<NamidaPopupItem>> getVideoCardMenuItems({
-    int? queueIndex,
-    required QueueSourceYoutubeID queueSource,
+  static List<NamidaPopupItem> getVideoCardMenuItems({
     required int? downloadIndex,
     required int? totalLength,
     required StreamInfoItem? streamInfoItem,
     String? playlistId,
-    PlaylistBasicInfo Function()? playlistInfo,
     required String videoId,
     required String? channelID,
     bool displayGoToChannel = true,
@@ -577,25 +494,18 @@ class YTUtils {
     bool showInfoTile = true,
     bool showFavouritesTile = false,
     Iterable<YoutubeID>? videosToPlayAll,
-  }) async {
-    final playAfterVid = await getPlayerAfterVideo();
-    if (displayGoToChannel && (channelID == null || channelID.isEmpty)) channelID = await YoutubeInfoController.utils.getVideoChannelID(videoId);
-
-    final isFromQueue = queueIndex != null && queueSource == QueueSourceYoutubeID.ytPlayerQueue;
-
-    final int? stopAfterItems = isFromQueue
-        ? Player.inst.sleepAfterItemsForIndex(queueIndex)
-        : videoId == Player.inst.currentVideo?.id
-        ? 1
-        : null;
-    final isStoppingAfterItems = stopAfterItems != null && Player.inst.isSleepingAfterItems(stopAfterItems);
+  }) {
+    final playAfterVid = getPlayerAfterVideo();
+    final currentVideo = Player.inst.currentVideo;
+    final isCurrentlyPlaying = currentVideo != null && videoId == currentVideo.id;
+    if (displayGoToChannel && (channelID == null || channelID.isEmpty)) channelID = YoutubeInfoController.utils.getVideoChannelID(videoId);
 
     NamidaPopupItem? favouriteItem;
     if (showFavouritesTile) {
       final isFavourite = YoutubePlaylistController.inst.favouritesPlaylist.isSubItemFavourite(videoId);
       favouriteItem = NamidaPopupItem(
-        icon: isFavourite ? Broken.heart_filled : Broken.heart,
-        title: lang.favourites,
+        icon: isFavourite ? Broken.heart_tick : Broken.heart,
+        title: lang.FAVOURITES,
         onTap: () => YoutubePlaylistController.inst.favouriteButtonOnPressed(videoId),
       );
     }
@@ -603,7 +513,7 @@ class YTUtils {
       if (showInfoTile)
         NamidaPopupItem(
           icon: Broken.info_circle,
-          title: lang.info,
+          title: lang.INFO,
           onTap: () {
             NamidaNavigator.inst.navigateDialog(
               dialog: VideoInfoDialog(
@@ -612,24 +522,22 @@ class YTUtils {
             );
           },
         ),
-      ?favouriteItem,
+      if (favouriteItem != null) favouriteItem,
       NamidaPopupItem(
         icon: Broken.music_library_2,
-        title: lang.addToPlaylist,
+        title: lang.ADD_TO_PLAYLIST,
         onTap: () {
           showAddToPlaylistSheet(ids: [videoId], idsNamesLookup: idsNamesLookup);
         },
       ),
       NamidaPopupItem(
         icon: Broken.import,
-        title: lang.download,
+        title: lang.DOWNLOAD,
         onTap: () {
-          final plInfo = playlistInfo?.call();
           showDownloadVideoBottomSheet(
             videoId: videoId,
             originalIndex: downloadIndex,
-            playlistId: plInfo?.id ?? playlistId,
-            playlistInfo: plInfo,
+            playlistId: playlistId,
             totalLength: totalLength,
             streamInfoItem: streamInfoItem,
             initialGroupName: playlistName.emptyIfHasDefaultPlaylistName(),
@@ -640,82 +548,70 @@ class YTUtils {
       if (copyUrl)
         NamidaPopupItem(
           icon: Broken.copy,
-          title: lang.copy,
+          title: lang.COPY,
           onTap: () => const YTUtils().copyCurrentVideoUrl(videoId, withTimestamp: false),
         ),
       if (channelID != null && channelID.isNotEmpty)
         NamidaPopupItem(
           icon: Broken.user,
-          title: lang.goToChannel,
+          title: lang.GO_TO_CHANNEL,
           onTap: () {
             if (isInFullScreen) NamidaNavigator.inst.exitFullScreen();
             YTChannelSubpage(channelID: channelID!).navigate();
           },
         ),
-      if (videosToPlayAll != null && videosToPlayAll.length > 1) YTUtils._getPlayAllTile(queueSource: queueSource, videos: videosToPlayAll, showPlayAllReverse: true),
-      stopAfterItems != null
+      if (videosToPlayAll != null && videosToPlayAll.length > 1) YTUtils._getPlayAllTile(videos: videosToPlayAll, showPlayAllReverse: true),
+      isCurrentlyPlaying
           ? NamidaPopupItem(
-              icon: isStoppingAfterItems ? Broken.pause_circle_filled : Broken.pause_circle,
-              title: lang.stopAfterThisVideo,
-              onTap: () => Player.inst.toggleStopAfterItems(stopAfterItems),
+              icon: Broken.pause,
+              title: lang.STOP_AFTER_THIS_VIDEO,
+              enabled: Player.inst.sleepTimerConfig.value.sleepAfterItems != 1,
+              onTap: () {
+                Player.inst.updateSleepTimerValues(enableSleepAfterItems: true, sleepAfterItems: 1);
+              },
             )
           : NamidaPopupItem(
               icon: Broken.play,
-              title: lang.play,
+              title: lang.PLAY,
               onTap: () {
-                Player.inst.playOrPause(0, [YoutubeID(id: videoId, playlistID: playlistID)], queueSource);
+                Player.inst.playOrPause(0, [YoutubeID(id: videoId, playlistID: playlistID)], QueueSource.others);
               },
             ),
       NamidaPopupItem(
         icon: Broken.next,
-        title: lang.playNext,
+        title: lang.PLAY_NEXT,
         onTap: () {
           Player.inst.addToQueue([YoutubeID(id: videoId, playlistID: playlistID)], insertNext: true, showSnackBar: false);
         },
-        onLongPress: isFromQueue ? () => Player.inst.moveToNext(queueIndex) : null,
       ),
       if (playAfterVid != null)
         NamidaPopupItem(
           icon: Broken.hierarchy_square,
-          title: '${lang.playAfter}: ${playAfterVid.diff.displayVideoKeyword}',
+          title: '${lang.PLAY_AFTER}: ${playAfterVid.diff.displayVideoKeyword}',
           subtitle: playAfterVid.name,
           oneLinedSub: true,
           onTap: () {
             Player.inst.addToQueue([YoutubeID(id: videoId, playlistID: playlistID)], insertAfterLatest: true, showSnackBar: false);
           },
-          onLongPress: isFromQueue ? () => Player.inst.moveToAfterLatestInserted(queueIndex) : null,
         ),
       NamidaPopupItem(
         icon: Broken.play_cricle,
-        title: lang.playLast,
+        title: lang.PLAY_LAST,
         onTap: () {
           Player.inst.addToQueue([YoutubeID(id: videoId, playlistID: playlistID)], insertNext: false, showSnackBar: false);
         },
-        onLongPress: isFromQueue ? () => Player.inst.moveToLast(queueIndex) : null,
       ),
       if (playlistName != '' && videoYTID != null)
         NamidaPopupItem(
           icon: Broken.box_remove,
-          title: lang.removeFromPlaylist,
+          title: lang.REMOVE_FROM_PLAYLIST,
           subtitle: playlistName.translatePlaylistName(),
           onTap: () => YTUtils.onRemoveVideosFromPlaylist(playlistName, [videoYTID]),
-        ),
-      if (!AudioCacheController.inst.isAvailableOffline(videoId))
-        NamidaPopupItem(
-          icon: Broken.document_download,
-          title: lang.cache,
-          onTap: () => YoutubeController.inst.cacheYoutubeVideos(
-            groupName: DownloadTaskGroupName(groupName: playlistName.emptyIfHasDefaultPlaylistName()),
-            videoIds: [videoId],
-            infoLookup: {videoId: ?streamInfoItem},
-            audioOnly: settings.downloadAudioOnly.value,
-            preferredQualities: settings.youtubeVideoQualities.value,
-          ),
         ),
       if (clearTile)
         NamidaPopupItem(
           icon: Broken.broom,
-          title: lang.clear,
+          title: lang.CLEAR,
           trailing: SetVideosPriorityChip(
             smaller: true,
             totalCount: 1,
@@ -724,27 +620,28 @@ class YTUtils {
             onChanged: (_) {},
           ),
           onTap: () {
-            showClearCacheDialog(videoIds: [videoId]);
+            final ctx = namida.context;
+            if (ctx != null) const YTUtils().showVideoClearDialog(ctx, videoId);
           },
         ),
-      ...?moreMenuChildren,
+      if (moreMenuChildren != null) ...moreMenuChildren,
     ];
   }
 
-  static Future<({YoutubeID video, int diff, String name})?> getPlayerAfterVideo() async {
+  static ({YoutubeID video, int diff, String name})? getPlayerAfterVideo() {
     final player = Player.inst;
-    if (player.currentItem.value is YoutubeID && player.latestInsertedIndex > player.currentIndex.value) {
+    if (player.currentItem.value is YoutubeID && player.latestInsertedIndex != player.currentIndex.value) {
       try {
         final playAfterVideo = player.currentQueue.value[player.latestInsertedIndex] as YoutubeID;
         final diff = player.latestInsertedIndex - player.currentIndex.value;
-        final name = await YoutubeInfoController.utils.getVideoName(playAfterVideo.id) ?? '';
+        final name = YoutubeInfoController.utils.getVideoName(playAfterVideo.id) ?? '';
         return (video: playAfterVideo, diff: diff, name: name);
       } catch (_) {}
     }
     return null;
   }
 
-  static Map<FFMPEGTagField, String> getDefaultTagsFieldsBuilders(bool autoExtract) {
+  static Map<String, String> getDefaultTagsFieldsBuilders(bool autoExtract) {
     return {
       if (autoExtract)
         FFMPEGTagField.title: YoutubeController.filenameBuilder.buildParamForFilename('title')
@@ -756,6 +653,9 @@ class YTUtils {
         FFMPEGTagField.artist: YoutubeController.filenameBuilder.buildParamForFilename('channel'),
       if (autoExtract) FFMPEGTagField.album: YoutubeController.filenameBuilder.buildParamForFilename('channel'),
       if (autoExtract) FFMPEGTagField.genre: YoutubeController.filenameBuilder.buildParamForFilename('genre'),
+      FFMPEGTagField.title: YoutubeController.filenameBuilder.buildParamForFilename('title'),
+      FFMPEGTagField.artist: YoutubeController.filenameBuilder.buildParamForFilename('artist'),
+      FFMPEGTagField.album: YoutubeController.filenameBuilder.buildParamForFilename('channel'),
       FFMPEGTagField.comment: YoutubeController.filenameBuilder.buildParamForFilename('video_url'),
       FFMPEGTagField.year: YoutubeController.filenameBuilder.buildParamForFilename('upload_date'),
       FFMPEGTagField.trackNumber: YoutubeController.filenameBuilder.buildParamForFilename('playlist_autonumber'),
@@ -778,12 +678,11 @@ class YTUtils {
     bool autoExtract = true,
     Map<String, String?>? initialBuilding,
   }) async {
-    if (playlistInfo == null && playlistId != null && playlistId.isNotEmpty) {
+    if (playlistInfo == null && playlistId != null) {
       final plInfo = await YoutubeInfoController.playlist.fetchPlaylist(playlistId: playlistId).catchError((_) => null);
       playlistInfo = plInfo?.info;
     }
     final videoPage = await YoutubeInfoController.video.fetchVideoPage(id).catchError((_) => null);
-    final streamInfo = await YoutubeInfoController.utils.buildOrUseVideoStreamInfo(id, streams);
 
     final infoMap = <String, String?>{};
 
@@ -791,114 +690,75 @@ class YTUtils {
       for (final ib in initialBuilding.entries) {
         final userText = ib.value;
         if (userText != null) {
-          infoMap[ib.key] =
-              YoutubeController.filenameBuilder.rebuildFilenameWithDecodedParams(
-                userText,
-                id,
-                streamInfo,
-                videoPage,
-                streamInfoItem,
-                playlistInfo,
-                videoStream,
-                audioStream,
-                originalIndex,
-                totalLength,
-                fallback: '',
-              ) ??
+          infoMap[ib.key] = YoutubeController.filenameBuilder
+                  .rebuildFilenameWithDecodedParams(userText, id, streams, videoPage, streamInfoItem, playlistInfo, videoStream, audioStream, originalIndex, totalLength) ??
               userText;
         }
       }
     }
 
-    final defaultInfoSett = settings.youtube.initialDefaultMetadataTags.value;
+    final defaultInfoSett = settings.youtube.initialDefaultMetadataTags;
     for (final di in defaultInfoSett.entries) {
       final defaultText = di.value;
-      infoMap[di.key] ??=
-          YoutubeController.filenameBuilder.rebuildFilenameWithDecodedParams(
-            defaultText,
-            id,
-            streamInfo,
-            videoPage,
-            streamInfoItem,
-            playlistInfo,
-            videoStream,
-            audioStream,
-            originalIndex,
-            totalLength,
-            fallback: '',
-          ) ??
+      infoMap[di.key] ??= YoutubeController.filenameBuilder
+              .rebuildFilenameWithDecodedParams(defaultText, id, streams, videoPage, streamInfoItem, playlistInfo, videoStream, audioStream, originalIndex, totalLength) ??
           defaultText;
     }
 
     final defaultInfo = getDefaultTagsFieldsBuilders(autoExtract);
     for (final di in defaultInfo.entries) {
       final defaultText = di.value;
-      infoMap[di.key.tagKey] ??=
-          YoutubeController.filenameBuilder.rebuildFilenameWithDecodedParams(
-            defaultText,
-            id,
-            streamInfo,
-            videoPage,
-            streamInfoItem,
-            playlistInfo,
-            videoStream,
-            audioStream,
-            originalIndex,
-            totalLength,
-            fallback: '',
-          ) ??
+      infoMap[di.key] ??= YoutubeController.filenameBuilder
+              .rebuildFilenameWithDecodedParams(defaultText, id, streams, videoPage, streamInfoItem, playlistInfo, videoStream, audioStream, originalIndex, totalLength) ??
           '';
     }
 
     return infoMap;
   }
 
-  static Future<void> onYoutubeHistoryPlaylistTap({int? initialListen, List<int>? listensToNavigate}) async {
-    historyListensNavigation.value = HistoryListensNavigation.of(listensToNavigate, initialListen);
-    bool shouldNavigate = true;
-    if (initialListen != null) {
-      shouldNavigate = NamidaOnTaps.jumpToListen(
-        YoutubeHistoryController.inst,
-        initialListen,
-        Dimensions.youtubeCardItemExtent,
-        kYoutubeHistoryDayHeaderHeightWithPadding,
-        RouteType.YOUTUBE_HISTORY_SUBPAGE,
-      );
+  static Future<bool> writeAudioMetadata({
+    required String videoId,
+    required File audioFile,
+    required File? thumbnailFile,
+    required Map<String, String?> tagsMap,
+  }) async {
+    final thumbnail = thumbnailFile ?? await ThumbnailManager.inst.getYoutubeThumbnailAndCache(id: videoId, type: ThumbnailType.video);
+    if (thumbnail != null) {
+      await NamidaFFMPEG.inst.editAudioThumbnail(audioPath: audioFile.path, thumbnailPath: thumbnail.path);
     }
-    if (shouldNavigate) await const YoutubeHistoryPage().navigate();
+    return await NamidaFFMPEG.inst.editMetadata(
+      path: audioFile.path,
+      tagsMap: tagsMap,
+    );
   }
 
-  static Future<void> onYoutubeLikedPlaylistTap() {
-    return const YTNormalPlaylistSubpage(
-      playlistName: k_PLAYLIST_NAME_FAV,
-      isEditable: false,
-      reversedList: true,
-      queueSource: QueueSourceYoutubeID.ytFavourites,
-    ).navigate();
-  }
+  static Future<void> onYoutubeHistoryPlaylistTap({
+    required HistoryScrollInfo scrollInfo,
+    required double initialScrollOffset,
+  }) async {
+    YoutubeHistoryController.inst.highlightedItem.value = scrollInfo;
 
-  static Future<void> onYoutubeMostPlayedPlaylistTap({MostPlayedTimeRange? mptr, DateRange? dateCustom}) async {
-    if (mptr != null) {
-      settings.transaction(() {
-        settings.ytMostPlayedTimeRange.save(mptr);
-        settings.ytMostPlayedCustomDateRange.save(dateCustom);
+    void jump() => YoutubeHistoryController.inst.scrollController.jumpTo(initialScrollOffset);
+
+    NamidaNavigator.inst.hideStuff();
+
+    if (YoutubeHistoryController.inst.scrollController.hasClients) {
+      jump();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((timeStamp) {
+        jump();
       });
-      YoutubeHistoryController.inst.updateTempMostPlayedPlaylist(
-        mptr: mptr,
-        customDateRange: dateCustom,
-      );
+      await const YoutubeHistoryPage().navigate();
     }
-
-    return const YTMostPlayedVideosPage().navigate();
   }
 
   static Future<void> onRemoveVideosFromPlaylist(String name, List<YoutubeID> videosToDelete) async {
     void showSnacky({required void Function() whatDoYouWant}) {
       snackyy(
-        title: lang.undoChanges,
-        message: lang.undoChangesDeletedTrack,
-        displayDuration: SnackDisplayDuration.long,
-        button: SnackbarButton(text: lang.undo, function: whatDoYouWant),
+        title: lang.UNDO_CHANGES,
+        message: lang.UNDO_CHANGES_DELETED_TRACK,
+        displaySeconds: 3,
+        button: (lang.UNDO, whatDoYouWant),
       );
     }
 
@@ -910,6 +770,7 @@ class YTUtils {
       showSnacky(
         whatDoYouWant: () async {
           await YoutubeHistoryController.inst.addTracksToHistory(tempList);
+          YoutubeHistoryController.inst.sortHistoryTracks(tempList.mapped((e) => e.dateAddedMS.toDaysSince1970()));
         },
       );
     } else {
@@ -917,10 +778,10 @@ class YTUtils {
       if (playlist == null) return;
 
       final Map<YoutubeID, int> twdAndIndexes = {};
-      for (var twd in videosToDelete) {
+      videosToDelete.loop((twd) {
         final index = playlist.tracks.indexOf(twd);
         if (index > -1) twdAndIndexes[twd] = index;
-      }
+      });
 
       await YoutubePlaylistController.inst.removeTracksFromPlaylist(playlist, twdAndIndexes.values.toList());
       showSnacky(
@@ -934,64 +795,268 @@ class YTUtils {
     }
   }
 
-  static void showCreateLocalYTPlaylistSheet() async {
-    final text = await showNamidaBottomSheetWithTextField(
-      title: lang.configure,
-      textfieldConfig: BottomSheetTextFieldConfig(
-        initalControllerText: '',
-        hintText: '',
-        labelText: lang.name,
-        validator: (value) => YoutubePlaylistController.inst.validatePlaylistName(value),
+  void showVideoClearDialog(
+    BuildContext context,
+    String videoId, {
+    final void Function(Map<String, bool> pathsDeleted)? afterDeleting,
+    List<NamidaClearDialogExpansionTile<dynamic>> Function(RxMap<String, bool> pathsToDelete, Rx<int> totalSizeToDelete, Rx<bool> allSelected)? extraTiles,
+  }) {
+    final pathsToDelete = <String, bool>{}.obs;
+    final allSelected = false.obs;
+    final totalSizeToDelete = 0.obs;
+
+    final deleteTempAudio = false.obs;
+    final deleteTempVideo = false.obs;
+    final tempFilesSizeAudio = <File, int>{}.obs;
+    final tempFilesSizeVideo = <File, int>{}.obs;
+
+    final extraTilesBuilt = extraTiles?.call(pathsToDelete, totalSizeToDelete, allSelected);
+    final videosCached = VideoController.inst.getNVFromID(videoId);
+    final audiosCached = Player.inst.audioCacheMap[videoId]?.where((element) => element.file.existsSync()).toList() ?? [];
+
+    final fileSizeLookup = <String, int>{};
+    final fileTypeLookup = <String, int>{};
+
+    int videosSize = 0;
+    int audiosSize = 0;
+
+    audiosCached.loop((e) {
+      final s = e.file.fileSizeSync() ?? 0;
+      audiosSize += s;
+      fileSizeLookup[e.file.path] = s;
+      fileTypeLookup[e.file.path] = 0;
+    });
+    videosCached.loop((e) {
+      final s = e.sizeInBytes;
+      videosSize += s;
+      fileSizeLookup[e.path] = s;
+      fileTypeLookup[e.path] = 1;
+    });
+
+    extraTilesBuilt?.loop((e) => e.items.loop((item) {
+          final data = e.itemBuilder(item);
+          final s = e.itemSize(item);
+          fileSizeLookup[data.path] = s;
+          fileTypeLookup[data.path] = 2;
+        }));
+
+    const cm = StorageCacheManager();
+    cm.getTempAudiosForID(videoId).then((value) => tempFilesSizeAudio.value = value);
+    cm.getTempVideosForID(videoId).then((value) => tempFilesSizeVideo.value = value);
+
+    void reEvaluateTotalSize() {
+      int newVal = 0;
+      for (final k in pathsToDelete.keys) {
+        if (pathsToDelete[k] == true) newVal += fileSizeLookup[k] ?? 0;
+      }
+      if (deleteTempAudio.value) {
+        for (final v in tempFilesSizeAudio.values) {
+          newVal += v;
+        }
+      }
+      if (deleteTempVideo.value) {
+        for (final v in tempFilesSizeVideo.values) {
+          newVal += v;
+        }
+      }
+      totalSizeToDelete.value = newVal;
+    }
+
+    Future<void> deleteItems(Iterable<String> paths) async {
+      for (final path in paths) {
+        final type = fileTypeLookup[path];
+        await File(path).tryDeleting(); // always delete even if not in fileTypeLookup, for temp files
+        if (type == 1) {
+          VideoController.inst.removeNVFromCacheMap(videoId, path);
+        } else if (type == 0) {
+          Player.inst.audioCacheMap[videoId]?.removeWhere((element) => element.file.path == path);
+        }
+      }
+    }
+
+    NamidaNavigator.inst.navigateDialog(
+      onDisposing: () {
+        pathsToDelete.close();
+        allSelected.close();
+        totalSizeToDelete.close();
+        deleteTempAudio.close();
+        deleteTempVideo.close();
+        tempFilesSizeAudio.close();
+        tempFilesSizeVideo.close();
+      },
+      dialogBuilder: (theme) => CustomBlurryDialog(
+        theme: theme,
+        normalTitleStyle: true,
+        icon: Broken.broom,
+        title: lang.CLEAR,
+        trailingWidgets: [
+          Obx(
+            (context) => Checkbox.adaptive(
+              splashRadius: 28.0,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(4.0.multipliedRadius),
+              ),
+              value: allSelected.valueR,
+              onChanged: (_) {
+                final newVal = allSelected.toggle();
+                if (newVal == true) {
+                  audiosCached.loop((e) => pathsToDelete[e.file.path] = true);
+                  videosCached.loop((e) => pathsToDelete[e.path] = true);
+                  extraTilesBuilt?.loop((e) => e.items.loop((item) => pathsToDelete[e.itemBuilder(item).path] = true));
+                  deleteTempAudio.value = true;
+                  deleteTempVideo.value = true;
+                } else {
+                  pathsToDelete.clear();
+                  deleteTempAudio.value = false;
+                  deleteTempVideo.value = false;
+                }
+                reEvaluateTotalSize();
+              },
+            ),
+          ),
+        ],
+        actions: [
+          const CancelButton(),
+          Obx(
+            (context) => NamidaButton(
+              enabled: deleteTempAudio.valueR || deleteTempVideo.valueR || pathsToDelete.values.any((element) => element),
+              text: "${lang.DELETE} (${totalSizeToDelete.valueR.fileSizeFormatted})",
+              onPressed: () async {
+                await Future.wait([
+                  deleteItems(pathsToDelete.keys.where((element) => pathsToDelete[element] == true)),
+                  if (deleteTempAudio.value) deleteItems(tempFilesSizeAudio.keys.map((e) => e.path)),
+                  if (deleteTempVideo.value) deleteItems(tempFilesSizeVideo.keys.map((e) => e.path)),
+                ]);
+                afterDeleting?.call(pathsToDelete.value);
+                Player.inst.recheckCachedVideos(videoId);
+                NamidaNavigator.inst.closeDialog();
+              },
+            ),
+          ),
+        ],
+        child: Column(
+          children: [
+            NamidaClearDialogExpansionTile(
+              title: lang.VIDEO_CACHE,
+              subtitle: videosSize.fileSizeFormatted,
+              icon: Broken.video,
+              items: videosCached,
+              itemSize: (item) => item.sizeInBytes,
+              tempFilesDelete: deleteTempVideo,
+              tempFilesSize: tempFilesSizeVideo,
+              itemBuilder: (v) {
+                return (
+                  title: "${v.resolution}p • ${v.framerate}fps ",
+                  subtitle: v.sizeInBytes.fileSizeFormatted,
+                  path: v.path,
+                );
+              },
+              pathsToDelete: pathsToDelete,
+              totalSizeToDelete: totalSizeToDelete,
+              allSelected: allSelected,
+            ),
+            NamidaClearDialogExpansionTile(
+              title: lang.AUDIO_CACHE,
+              subtitle: audiosSize.fileSizeFormatted,
+              icon: Broken.musicnote,
+              items: audiosCached,
+              itemSize: (item) => fileSizeLookup[item.file.path] ?? item.file.fileSizeSync() ?? 0,
+              tempFilesDelete: deleteTempAudio,
+              tempFilesSize: tempFilesSizeAudio,
+              itemBuilder: (a) {
+                final bitrateText = a.bitrate == null ? null : "${a.bitrate! ~/ 1000}kb/s";
+                final langText = a.langaugeName == null ? '' : " • ${a.langaugeName}";
+                return (
+                  title: "${bitrateText ?? lang.AUDIO}$langText",
+                  subtitle: a.file.fileSizeFormatted() ?? '',
+                  path: a.file.path,
+                );
+              },
+              pathsToDelete: pathsToDelete,
+              totalSizeToDelete: totalSizeToDelete,
+              allSelected: allSelected,
+            ),
+            ...?extraTilesBuilt,
+          ],
+        ),
       ),
-      buttonText: lang.add,
-      onButtonTap: (text) => true,
     );
-    if (text != null) YoutubePlaylistController.inst.addNewPlaylist(text);
   }
 
-  static void showFilenameBuilderOutputSheet({
+  static void showFilenameBuilderOutputSheet(
+    BuildContext context, {
     required String groupName,
-    required String Function(String template) previewBuilder,
+    required bool showEditTags,
     required void Function(String text) onChanged,
   }) async {
     final controller = TextEditingController(text: settings.youtube.downloadFilenameBuilder.value);
-    if (controller.text.isEmpty) controller.text = settings.youtube.defaultFilenameBuilder;
     await showNamidaBottomSheetWithTextField(
-      title: lang.output,
+      context: context,
+      title: lang.OUTPUT,
       textfieldConfig: BottomSheetTextFieldConfigWC(
         controller: controller,
         hintText: '',
-        labelText: lang.fileName,
+        labelText: lang.FILE_NAME,
         validator: (value) {
-          if (value == null) return lang.pleaseEnterAName;
+          if (value == null) return lang.PLEASE_ENTER_A_NAME;
           final file = FileParts.join(AppDirs.YOUTUBE_DOWNLOADS, groupName, value);
           if (file.existsSync()) {
-            return "${lang.fileAlreadyExists}, ${lang.downloadingWillOverrideIt} (${file.fileSizeFormatted() ?? 0})";
+            return "${lang.FILE_ALREADY_EXISTS}, ${lang.DOWNLOADING_WILL_OVERRIDE_IT} (${file.fileSizeFormatted() ?? 0})";
           }
           if (!YoutubeController.filenameBuilder.isBuildingDefaultFilenameSafe(value)) {
             return YoutubeController.filenameBuilder.encodedParamsThatShouldExistInFilename.join(' - ');
           }
           return null;
         },
-        trailing: NamidaIconButton(
-          tooltip: () => lang.restoreDefaults,
-          icon: Broken.refresh,
-          iconSize: 20.0,
-          horizontalPadding: 4.0,
-          onPressed: () => controller.text = settings.youtube.defaultFilenameBuilder,
-        ),
       ),
-      buttonText: lang.save,
+      buttonText: lang.SAVE,
       onButtonTap: (text) {
         onChanged(text);
-        settings.youtube.downloadFilenameBuilder.save(text);
+        settings.youtube.save(downloadFilenameBuilder: text);
         return true;
       },
-      extraPreItemsBuilder: (formState) => const _DefaultTagsTile(),
-      extraItemsBuilder: (formState) => _FilenameBuilderOutputExtras(
-        controller: controller,
-        previewBuilder: previewBuilder,
-      ),
+      extraPreItemsBuilder: !showEditTags
+          ? null
+          : (formState) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12.0),
+                child: CustomListTile(
+                  icon: Broken.edit,
+                  title: lang.EDIT_TAGS,
+                  onTap: () async {
+                    await showVideoDownloadOptionsSheet(
+                      context: context,
+                      videoTitle: null,
+                      videoUploader: null,
+                      tagMaps: settings.youtube.initialDefaultMetadataTags,
+                      tagMapsForFillingInfoOnly: YTUtils.getDefaultTagsFieldsBuilders(settings.youtube.autoExtractVideoTagsFromInfo.value),
+                      supportTagging: true,
+                      showSpecificFileOptions: false, onDownloadFilenameChanged: (filename) {}, // not visible
+                      onDownloadGroupNameChanged: (newGroupName) {}, // not visible
+                      preWidget: (controllerFn, onChangedFn) => Padding(
+                        padding: const EdgeInsets.only(top: 12.0, bottom: 4.0),
+                        child: YTDownloadFilenameBuilderRow(
+                          controller: null,
+                          controllerCallback: controllerFn,
+                          onChanged: onChangedFn,
+                        ),
+                      ),
+                      initialGroupName: groupName,
+                    );
+                    settings.youtube.save();
+                  },
+                ),
+              );
+            },
+      extraItemsBuilder: (formState) {
+        return Padding(
+          padding: const EdgeInsets.only(top: 12.0, bottom: 4.0),
+          child: YTDownloadFilenameBuilderRow(
+            controller: controller,
+          ),
+        );
+      },
     );
     controller.disposeAfterAnimation();
   }
@@ -1001,162 +1066,14 @@ class YTUtils {
       int? timeStampSeconds = withTimestamp ? Player.inst.nowPlayingPosition.value ~/ 1000 : null;
       timeStampSeconds = timeStampSeconds.toIf(null, 0);
       String finalUrl = YTUrlUtils.buildVideoUrl(videoId, timestampSeconds: timeStampSeconds);
-      NamidaUtils.copyToClipboard(
-        content: finalUrl,
+      Clipboard.setData(ClipboardData(text: finalUrl));
+      snackyy(
+        title: lang.COPIED_TO_CLIPBOARD,
+        message: finalUrl,
+        top: false,
         maxLinesMessage: 2,
         leftBarIndicatorColor: CurrentColor.inst.miniplayerColor,
       );
     }
-  }
-}
-
-extension YoutiPieNotificationResultUtils on YoutiPieNotificationResult {
-  void playNotifications({int? startAtIndex, bool unreadOnly = false}) {
-    int startIndex = 0;
-    final itemsToPlay = <YoutubeID>[];
-    items.reverseLoopAdv(
-      (item, index) {
-        if (index == startAtIndex) startIndex = itemsToPlay.length;
-        if (item.isComment || item.id.isEmpty) return;
-        if (unreadOnly && item.isRead != false) return;
-        itemsToPlay.add(YoutubeID(id: item.id, playlistID: null));
-      },
-    );
-    if (itemsToPlay.isEmpty) return;
-
-    Player.inst.playOrPause(
-      startIndex,
-      itemsToPlay,
-      QueueSourceYoutubeID.ytNotificationsHosted,
-    );
-    YTUtils.expandMiniplayer();
-  }
-}
-
-class _CacheStatusIcon extends StatelessWidget {
-  final IconData icon;
-  final bool isCached;
-  final Color? iconsColor;
-
-  const _CacheStatusIcon({
-    required this.icon,
-    required this.isCached,
-    required this.iconsColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = NColorsData.of(context);
-    final baseColor = iconsColor ?? colors.icon;
-    return Icon(
-      icon,
-      size: 15.0,
-      color: baseColor.withValues(alpha: isCached ? 0.6 : 0.1),
-    );
-  }
-}
-
-class _DefaultTagsTile extends StatelessWidget {
-  const _DefaultTagsTile();
-
-  Future<void> _onTap() async {
-    final tagMaps = Map.of(settings.youtube.initialDefaultMetadataTags.value);
-    final defaultTagsBuilders = YTUtils.getDefaultTagsFieldsBuilders(settings.youtube.autoExtractVideoTagsFromInfo.value);
-    await showVideoDownloadOptionsSheet(
-      videoTitle: null,
-      videoUploader: null,
-      tagMaps: tagMaps,
-      tagMapsForFillingInfoOnly: defaultTagsBuilders,
-      showSpecificFileOptions: false,
-      preWidget: (controllerFn, onChangedFn) => Padding(
-        padding: const EdgeInsets.only(top: 12.0, bottom: 4.0),
-        child: YTDownloadFilenameBuilderRow(
-          controller: null,
-          controllerCallback: controllerFn,
-          onChanged: onChangedFn,
-        ),
-      ),
-    );
-    settings.youtube.initialDefaultMetadataTags.replace(tagMaps);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return NamidaInkWell(
-      bgColor: NColors.card,
-      borderRadius: 12.0,
-      margin: const EdgeInsets.only(bottom: 20.0),
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-      onTap: _onTap,
-      child: Row(
-        children: [
-          const Icon(
-            Broken.edit,
-            size: 20.0,
-          ),
-          const SizedBox(width: 12.0),
-          Expanded(
-            child: NamidaText(
-              lang.editTags,
-              style: NText.medium,
-            ),
-          ),
-          const Icon(
-            Broken.arrow_right_3,
-            size: 18.0,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FilenameBuilderOutputExtras extends StatelessWidget {
-  final TextEditingController controller;
-  final String Function(String template) previewBuilder;
-
-  const _FilenameBuilderOutputExtras({
-    required this.controller,
-    required this.previewBuilder,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 4.0),
-        YTDownloadFilenameBuilderRow(
-          controller: controller,
-        ),
-        const SizedBox(height: 6.0),
-        Row(
-          children: [
-            const SizedBox(width: 4.0),
-            Expanded(
-              child: ValueListenableBuilder(
-                valueListenable: controller,
-                builder: (context, value, _) {
-                  final filenamePreview = previewBuilder(value.text);
-                  return Text.rich(
-                    TextSpan(
-                      text: "${lang.preview}: ",
-                      style: NText.small.of(context),
-                      children: [
-                        TextSpan(
-                          text: filenamePreview,
-                          style: NText.medium.of(context),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
   }
 }

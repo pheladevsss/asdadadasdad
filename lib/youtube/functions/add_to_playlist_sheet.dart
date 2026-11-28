@@ -3,85 +3,87 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:playlist_manager/core/enum.dart';
-import 'package:super_sliver_list/super_sliver_list.dart';
-import 'package:youtipie/class/cache_details.dart';
-import 'package:youtipie/class/execute_details.dart';
 import 'package:youtipie/class/playlist_for_video.dart';
-import 'package:youtipie/class/result_wrapper/playlist_user_result.dart';
 import 'package:youtipie/class/youtipie_feed/playlist_info_item_user.dart';
 import 'package:youtipie/core/enum.dart';
 import 'package:youtipie/youtipie.dart';
 
 import 'package:namida/base/pull_to_refresh.dart';
-import 'package:namida/class/route.dart';
+import 'package:namida/controller/current_color.dart';
 import 'package:namida/controller/navigator_controller.dart';
 import 'package:namida/controller/settings_controller.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/functions.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
 import 'package:namida/core/namida_converter_ext.dart';
-import 'package:namida/core/ntheme.dart';
 import 'package:namida/core/translations/language.dart';
 import 'package:namida/core/utils.dart';
+import 'package:namida/main.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
 import 'package:namida/youtube/controller/youtube_info_controller.dart';
 import 'package:namida/youtube/controller/youtube_playlist_controller.dart' as pc;
 import 'package:namida/youtube/functions/yt_playlist_utils.dart';
-import 'package:namida/youtube/pages/yt_playlist_subpage.dart';
 import 'package:namida/youtube/widgets/yt_thumbnail.dart';
 import 'package:namida/youtube/youtube_playlists_view.dart';
-import 'package:namida/youtube/yt_utils.dart';
 
 void showAddToPlaylistSheet({
+  BuildContext? ctx,
   required Iterable<String> ids,
   required Map<String, String?> idsNamesLookup,
   String playlistNameToAdd = '',
 }) async {
-  final videoNamesSubtitle =
-      await ids
+  final context = ctx ?? rootContext;
+
+  final videoNamesSubtitle = ids
+          .map((id) => idsNamesLookup[id] ?? YoutubeInfoController.utils.getVideoName(id) ?? id) //
           .take(3)
-          .mapAsync((id) async => idsNamesLookup[id] ?? await YoutubeInfoController.utils.getVideoName(id) ?? id) //
           .join(', ') +
       (ids.length > 3 ? '... + ${ids.length - 3}' : '');
 
-  NamidaNavigator.inst.showSheet(
+  await Future.delayed(Duration.zero); // delay bcz sometimes doesnt show
+  await showModalBottomSheet(
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    heightPercentage: 0.68,
-    decoration: (context) => BoxDecoration(
-      borderRadius: BorderRadius.circular(24.0.multipliedRadius),
-      color: context.theme.scaffoldBackgroundColor,
-    ),
-    builder: (context, bottomPadding, maxWidth, maxHeight) {
-      return Padding(
-        padding: const EdgeInsets.all(8.0),
+    // ignore: use_build_context_synchronously
+    context: context,
+    builder: (context) {
+      final bottomPadding = MediaQuery.viewInsetsOf(context).bottom + MediaQuery.paddingOf(context).bottom;
+      return Container(
+        height: context.height * 0.65 + bottomPadding,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24.0.multipliedRadius),
+          color: context.theme.scaffoldBackgroundColor,
+        ),
+        margin: const EdgeInsets.all(8.0),
+        padding: EdgeInsets.only(bottom: bottomPadding),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 24.0),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24.0),
-              child: NamidaText(
-                lang.addToPlaylist,
-                style: NText.large,
+              child: Text(
+                lang.ADD_TO_PLAYLIST,
+                style: context.textTheme.displayLarge,
               ),
             ),
             const SizedBox(height: 6.0),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24.0),
               child: playlistNameToAdd == ''
-                  ? NamidaText(
+                  ? Text(
                       videoNamesSubtitle,
-                      style: NText.small,
+                      style: context.textTheme.displaySmall,
                     )
                   : Text.rich(
                       TextSpan(
                         text: playlistNameToAdd,
-                        style: NText.medium.of(context).copyWith(fontWeight: FontWeight.w600),
+                        style: context.textTheme.displayMedium?.copyWith(fontWeight: FontWeight.w600),
                         children: [
                           TextSpan(
                             text: " ($videoNamesSubtitle)",
-                            style: NText.small.of(context),
+                            style: context.textTheme.displaySmall,
                           ),
                         ],
                       ),
@@ -90,53 +92,55 @@ void showAddToPlaylistSheet({
             const SizedBox(height: 6.0),
             Expanded(
               child: NamidaTabView(
-                initialIndex: settings.extra.ytAddToPlaylistsTabIndex.value ?? settings.extra.getPreferredTabIndexIfLoggedInYT(),
+                initialIndex: settings.extra.ytAddToPlaylistsTabIndex,
                 onIndexChanged: (index) {
-                  settings.extra.ytAddToPlaylistsTabIndex.save(index);
+                  settings.extra.save(ytAddToPlaylistsTabIndex: index);
                 },
-                tabs: [lang.local, lang.youtube],
+                tabs: [lang.LOCAL, lang.YOUTUBE],
                 children: [
                   Column(
                     mainAxisSize: MainAxisSize.max,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ObxO(
-                        rx: settings.playlistAddTracksAtBeginningYT,
-                        builder: (context, atBeginning) => CustomSwitchListTile(
-                          icon: Broken.arrow_square_up,
-                          title: lang.addTracksAtTheBeginning,
-                          value: atBeginning,
-                          onChanged: (val) => settings.playlistAddTracksAtBeginningYT.save(!val),
-                        ),
-                      ),
                       Expanded(
-                        child: YoutubePlaylistsView(
-                          idsToAdd: ids,
-                          isInsideAddSheet: true,
-                        ),
+                        child: YoutubePlaylistsView(idsToAdd: ids, displayMenu: false),
                       ),
-                      const SizedBox(height: 12.0),
+                      const SizedBox(height: 6.0),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           const SizedBox(width: 18.0),
                           Expanded(
                             child: NamidaInkWell(
-                              bgColor: NColors.fixed(NamidaNavigator.inheritedColorOf(context).withOpacityExt(0.16)),
+                              bgColor: CurrentColor.inst.color.withAlpha(40),
                               height: 48.0,
                               borderRadius: 12.0,
-                              onTap: YTUtils.showCreateLocalYTPlaylistSheet,
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   const Icon(Broken.add),
                                   const SizedBox(width: 8.0),
-                                  NamidaText(
-                                    lang.create,
-                                    style: NText.medium,
+                                  Text(
+                                    lang.CREATE,
+                                    style: context.textTheme.displayMedium,
                                   ),
                                 ],
                               ),
+                              onTap: () async {
+                                final text = await showNamidaBottomSheetWithTextField(
+                                  context: context,
+                                  title: lang.CONFIGURE,
+                                  textfieldConfig: BottomSheetTextFieldConfig(
+                                    initalControllerText: '',
+                                    hintText: '',
+                                    labelText: lang.NAME,
+                                    validator: (value) => pc.YoutubePlaylistController.inst.validatePlaylistName(value),
+                                  ),
+                                  buttonText: lang.ADD,
+                                  onButtonTap: (text) => true,
+                                );
+                                if (text != null) pc.YoutubePlaylistController.inst.addNewPlaylist(text);
+                              },
                             ),
                           ),
                           const SizedBox(width: 12.0),
@@ -149,12 +153,7 @@ void showAddToPlaylistSheet({
                               return NamidaIconButton(
                                 tooltip: () => watchLater,
                                 icon: Broken.clock,
-                                child: idExist
-                                    ? const StackedIcon(
-                                        baseIcon: Broken.clock,
-                                        secondaryIcon: Broken.tick_circle,
-                                      )
-                                    : null,
+                                child: idExist ? const StackedIcon(baseIcon: Broken.clock, secondaryIcon: Broken.tick_circle) : null,
                                 onPressed: () {
                                   final pl = pc.YoutubePlaylistController.inst.getPlaylist(watchLater);
                                   if (pl == null) {
@@ -171,12 +170,7 @@ void showAddToPlaylistSheet({
                       ),
                     ],
                   ),
-                  ids.isEmpty
-                      ? const SizedBox()
-                      : _PlaylistsForVideoPage(
-                          videoIds: ids,
-                          maxWidth: maxWidth,
-                        ),
+                  _PlaylistsForVideoPage(videoIds: ids),
                 ],
               ),
             ),
@@ -190,8 +184,7 @@ void showAddToPlaylistSheet({
 
 class _PlaylistsForVideoPage extends StatefulWidget {
   final Iterable<String> videoIds;
-  final double maxWidth;
-  const _PlaylistsForVideoPage({required this.videoIds, required this.maxWidth});
+  const _PlaylistsForVideoPage({required this.videoIds});
 
   @override
   State<_PlaylistsForVideoPage> createState() => __PlaylistsForVideoPageState();
@@ -232,13 +225,12 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
       dialog: CustomBlurryDialog(
         isWarning: true,
         normalTitleStyle: true,
-        bodyText: "${lang.removeFromPlaylist}?",
+        bodyText: lang.CONFIRM,
         actions: [
           const CancelButton(),
           NamidaButton(
-            colorScheme: Colors.red,
-            text: lang.remove.toUpperCase(),
-            onTap: () async {
+            text: lang.REMOVE.toUpperCase(),
+            onPressed: () async {
               confirmed = true;
               NamidaNavigator.inst.closeDialog();
             },
@@ -255,8 +247,6 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
       videosToAdd: videosList,
       videosToRemove: null,
       playlistId: playlist.playlistId,
-      mainList: YtUtilsPlaylist.activeUserPlaylistsList,
-      onUserPlaylistUpdated: _onUserPlaylistUpdated,
     );
     onEnd();
     if (done) {
@@ -274,8 +264,6 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
       videosToAdd: null,
       videosToRemove: videosList,
       playlistId: playlist.playlistId,
-      mainList: YtUtilsPlaylist.activeUserPlaylistsList,
-      onUserPlaylistUpdated: _onUserPlaylistUpdated,
     );
     onEnd();
     if (done) {
@@ -301,10 +289,8 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
         final confirmed = await _confirmRemoveVideos();
         if (confirmed) _onRemoveFromPlaylistTap(pl, onStart, onEnd);
       } else {
-        final action = await NamidaOnTaps.inst.showDuplicatedDialogAction([
-          PlaylistAddDuplicateAction.addAllAndRemoveOldOnes,
-          PlaylistAddDuplicateAction.justAddEverything,
-        ], displayTitle: false);
+        final action = await NamidaOnTaps.inst
+            .showDuplicatedDialogAction([PlaylistAddDuplicateAction.addAllAndRemoveOldOnes, PlaylistAddDuplicateAction.justAddEverything], displayTitle: false);
         if (action == PlaylistAddDuplicateAction.justAddEverything) {
           await _onAddToPlaylistTap(pl, onStart, onEnd);
         } else if (action == PlaylistAddDuplicateAction.addAllAndRemoveOldOnes) {
@@ -325,26 +311,19 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
     }
   }
 
-  void _fillPlaylistsLookup(YoutiPieUserPlaylistsResult res) {
-    for (final item in res.items) {
-      _playlistsLookup[item.id] = item;
+  Future<void> _fetchNormalPlaylistsResult() async {
+    final res = await YoutiPie.userplaylist.getUserPlaylists();
+    if (res != null && mounted) {
+      setState(() {
+        res.items.loop((item) => _playlistsLookup[item.id] = item);
+      });
     }
   }
-
-  Future<void> _refetchNormalPlaylistsResult() async {
-    final res = await YoutiPie.userplaylist.getUserPlaylists(details: ExecuteDetails.forceRequest());
-    if (res == null || res.items.isEmpty || !mounted) return;
-    setState(() => _fillPlaylistsLookup(res));
-  }
-
-  void _onUserPlaylistUpdated(PlaylistInfoItemUser newInfo) => _playlistsLookup[newInfo.id] = newInfo;
 
   @override
   void initState() {
     _fetchPlaylistsForVideo(firstVideoId);
-    final cached = YoutiPie.cacheBuilder.forUserPlaylists().withMaxPeriod(allowedDuration: const Duration(hours: 12)).readSyncRaw();
-    if (cached != null) _fillPlaylistsLookup(cached.$1);
-    if (cached == null || !cached.$2) _refetchNormalPlaylistsResult();
+    _fetchNormalPlaylistsResult();
     super.initState();
   }
 
@@ -352,7 +331,6 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
     final title = pl.playlistTitle ?? '?';
     final subtitle = pl.privacy?.toText();
     final info = _playlistsLookup[pl.playlistId];
-    final thumbnailUrl = info?.thumbnails.pick()?.url;
     bool showBorder = false;
     if (isSingle) {
       showBorder = (_newContainsVideo[pl.playlistId] ?? pl.containsVideo) == true;
@@ -360,18 +338,38 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
       showBorder = _newContainsVideo[pl.playlistId] == true;
     }
     return NamidaLoadingSwitcher(
-      builder: (loadingController) {
-        final tileChild = Padding(
+      showLoading: false,
+      builder: (loadingController) => NamidaInkWell(
+        animationDurationMS: 200,
+        margin: const EdgeInsets.symmetric(vertical: 4.0),
+        width: context.width,
+        bgColor: context.theme.cardColor,
+        decoration: BoxDecoration(
+          border: showBorder
+              ? Border(
+                  left: BorderSide(
+                    width: 2.0,
+                    color: context.theme.colorScheme.secondary.withValues(alpha: 0.5),
+                  ),
+                  bottom: BorderSide(
+                    width: 2.0,
+                    color: context.theme.colorScheme.secondary.withValues(alpha: 0.5),
+                  ),
+                )
+              : null,
+        ),
+        onTap: loadingController.isLoading ? null : () => _onPlaylistTap(pl, loadingController.startLoading, loadingController.stopLoading),
+        child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8.0),
           child: Row(
             children: [
               const SizedBox(width: 8.0),
               YoutubeThumbnail(
-                key: Key('${pl.playlistId}_$thumbnailUrl'),
+                key: Key(pl.playlistId),
                 borderRadius: 8.0,
                 width: 64.0,
                 height: 64.0 * 9 / 16,
-                customUrl: thumbnailUrl,
+                customUrl: info?.thumbnails.pick()?.url,
                 isImportantInCache: false,
                 type: ThumbnailType.playlist,
                 forceSquared: false,
@@ -382,14 +380,14 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    NamidaText(
+                    Text(
                       title,
-                      style: NText.medium,
+                      style: context.textTheme.displayMedium,
                     ),
                     if (subtitle != null && subtitle.isNotEmpty)
-                      NamidaText(
+                      Text(
                         subtitle,
-                        style: NText.small,
+                        style: context.textTheme.displaySmall,
                       ),
                   ],
                 ),
@@ -397,80 +395,42 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
               if (info?.videosCount != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                  child: NamidaText(
+                  child: Text(
                     info!.videosCount!.formatDecimal(),
-                    style: NText.small,
+                    style: context.textTheme.displaySmall,
                   ),
                 ),
               SizedBox(
                 width: 22.0,
                 height: 22.0,
-                child: isSingle
-                    ? Padding(
-                        padding: const EdgeInsets.all(2.0),
-                        child: NamidaCheckMark(
-                          size: 18.0,
-                          active: showBorder,
-                          loading: loadingController.isLoading,
-                        ),
+                child: loadingController.isLoading
+                    ? const Padding(
+                        padding: EdgeInsets.all(2.0),
+                        child: CircularProgressIndicator(strokeWidth: 2.0),
                       )
-                    : _newContainsVideo[pl.playlistId] == true
-                    ? const Icon(
-                        Broken.tick_circle,
-                        size: 22.0,
-                      )
-                    : const Icon(
-                        Broken.add_circle,
-                        size: 22.0,
-                      ),
+                    : isSingle
+                        ? Padding(
+                            padding: const EdgeInsets.all(2.0),
+                            child: Checkbox.adaptive(
+                              value: _newContainsVideo[pl.playlistId] ?? pl.containsVideo,
+                              onChanged: (value) => _onPlaylistTap(pl, loadingController.startLoading, loadingController.stopLoading),
+                            ),
+                          )
+                        : _newContainsVideo[pl.playlistId] == true
+                            ? const Icon(
+                                Broken.tick_circle,
+                                size: 22.0,
+                              )
+                            : const Icon(
+                                Broken.add_circle,
+                                size: 22.0,
+                              ),
               ),
               const SizedBox(width: 12.0),
             ],
           ),
-        );
-        return NamidaPopupWrapper(
-          openOnTap: false,
-          childrenDefault: () => [
-            NamidaPopupItem(
-              icon: Broken.music_playlist,
-              title: lang.goToPlaylist,
-              onTap: () {
-                final userPlaylist = _playlistsLookup[pl.playlistId];
-                context.safePop();
-                YTHostedPlaylistSubpage.fromId(
-                  playlistId: pl.playlistId,
-                  userPlaylist: userPlaylist,
-                ).navigate();
-              },
-            ),
-          ],
-          child: NBuilder(
-            selfAnimated: true,
-            builder: (context, colors) {
-              late final borderSide = BorderSide(
-                width: 2.0,
-                color: colors.secondary.withOpacityExt(0.5),
-              );
-              return NamidaInkWell(
-                animationDurationMS: 200,
-                margin: const EdgeInsets.symmetric(vertical: 4.0),
-                width: widget.maxWidth,
-                bgColor: NColors.card,
-                decoration: BoxDecoration(
-                  border: showBorder
-                      ? Border(
-                          left: borderSide,
-                          bottom: borderSide,
-                        )
-                      : null,
-                ),
-                onTap: loadingController.isLoading ? null : () => _onPlaylistTap(pl, loadingController.startLoading, loadingController.stopLoading),
-                child: tileChild,
-              );
-            },
-          ),
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -489,14 +449,14 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
               maxDistance: 64.0,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                child: SmoothCustomScrollView(
+                child: CustomScrollView(
                   controller: c,
                   slivers: [
                     const SliverPadding(
                       padding: EdgeInsets.only(top: 12.0),
                     ),
                     if (createdPlaylists != null)
-                      SuperSliverList.builder(
+                      SliverList.builder(
                         itemCount: createdPlaylists.length,
                         itemBuilder: (context, index) {
                           return _itemBuilder(context, createdPlaylists[index]);
@@ -507,23 +467,23 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
                             child: ShimmerWrapper(
                               transparent: false,
                               shimmerEnabled: true,
-                              child: SuperSmoothListView.builder(
+                              child: ListView.builder(
                                 padding: EdgeInsets.zero,
                                 physics: const NeverScrollableScrollPhysics(),
                                 itemCount: 10,
                                 shrinkWrap: true,
                                 itemBuilder: (context, index) {
-                                  return const NamidaInkWell(
+                                  return NamidaInkWell(
                                     animationDurationMS: 200,
-                                    margin: EdgeInsets.symmetric(vertical: 4.0),
+                                    margin: const EdgeInsets.symmetric(vertical: 4.0),
                                     height: 52.0,
-                                    bgColor: NColors.card,
+                                    bgColor: context.theme.cardColor,
                                   );
                                 },
                               ),
                             ),
                           )
-                        : SuperSliverList.builder(
+                        : SliverList.builder(
                             itemCount: allPlaylists.length,
                             itemBuilder: (context, index) {
                               return _itemBuilder(context, allPlaylists[index]);
@@ -542,7 +502,7 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
             const SizedBox(width: 18.0),
             Expanded(
               child: NamidaInkWell(
-                bgColor: NColors.fixed(NamidaNavigator.inheritedColorOf(context).withOpacityExt(0.16)),
+                bgColor: CurrentColor.inst.color.withAlpha(40),
                 height: 48.0,
                 borderRadius: 12.0,
                 child: Row(
@@ -550,15 +510,16 @@ class __PlaylistsForVideoPageState extends State<_PlaylistsForVideoPage> {
                   children: [
                     const Icon(Broken.add),
                     const SizedBox(width: 8.0),
-                    NamidaText(
-                      lang.create,
-                      style: NText.medium,
+                    Text(
+                      lang.CREATE,
+                      style: context.textTheme.displayMedium,
                     ),
                   ],
                 ),
                 onTap: () async {
                   const addAsInitial = true;
                   YtUtilsPlaylist().promptCreatePlaylist(
+                    context: context,
                     onButtonConfirm: (playlistTitle, privacy) async {
                       privacy ??= PlaylistPrivacy.private;
                       final newPlaylistId = await YoutubeInfoController.userplaylist.createPlaylist(

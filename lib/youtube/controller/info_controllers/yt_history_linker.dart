@@ -11,10 +11,6 @@ class _YoutubeHistoryLinker {
     ConnectivityController.inst.registerOnConnectionRestored(_onConnectionRestored);
   }
 
-  void dispose() {
-    _pendingRequestsDBIdle?.close();
-  }
-
   void _onConnectionRestored() {
     if (_hasPendingRequests) executePendingRequests();
   }
@@ -27,14 +23,14 @@ class _YoutubeHistoryLinker {
     _dbOpenedAccId = accId;
     _pendingRequestsDBIdle?.close();
     if (accId == null) return;
-    _pendingRequestsDBIdle = DBWrapper.open(_dbDirectory, 'pending_history_$accId')..claimFreeSpaceAndCheckpoint();
+    _pendingRequestsDBIdle = DBWrapper.open(_dbDirectory, 'pending_history_$accId')..claimFreeSpace();
     _pendingRequestsCompleter?.completeIfWasnt();
     _pendingRequestsCompleter = null;
     executePendingRequests();
   }
 
-  DBWrapperAsync? _pendingRequestsDBIdle;
-  DBWrapperAsync? get _pendingRequestsDB {
+  DBWrapper? _pendingRequestsDBIdle;
+  DBWrapper? get _pendingRequestsDB {
     _ensureDBOpened();
     return _pendingRequestsDBIdle;
   }
@@ -57,16 +53,22 @@ class _YoutubeHistoryLinker {
       'statsPlaybackUrl': streamResult?.statsPlaybackUrl,
       'statsWatchtimeUrl': streamResult?.statsWatchtimeUrl,
     };
-    unawaited(db.put(key, map));
+    db.putAsync(key, map);
   }
 
-  Future<List<String>>? getPendingRequests() {
-    return _pendingRequestsDB?.loadAllKeysResult();
+  List<String> getPendingRequestsSync() {
+    final list = <String>[];
+    _pendingRequestsDB?.loadEverythingKeyed(
+      (key, value) {
+        list.add(key);
+      },
+    );
+    return list;
   }
 
   void executePendingRequests() async {
     if (!_hasConnection) return;
-    if (!settings.youtube.markVideoWatched.value) return;
+    if (!settings.youtube.markVideoWatched) return;
 
     if (_pendingRequestsCompleter != null) {
       // -- already executing
@@ -83,13 +85,12 @@ class _YoutubeHistoryLinker {
 
     final db = _pendingRequestsDB;
 
-    final result = await db?.loadEverythingKeyedResult();
-    if (db != null && result != null) {
-      for (final e in result.entries) {
-        if (hadError) break;
+    db?.loadEverythingKeyed(
+      (key, value) {
+        if (hadError) return;
         if (!_hasConnection) {
           hadError = true;
-          break;
+          return;
         }
 
         itemsAddedToQueue++;
@@ -102,8 +103,6 @@ class _YoutubeHistoryLinker {
               return;
             }
 
-            final key = e.key;
-            final value = e.value;
             bool added = false;
             try {
               String? statsPlaybackUrl = value['statsPlaybackUrl'];
@@ -125,14 +124,14 @@ class _YoutubeHistoryLinker {
             } catch (_) {}
             if (added || _hasConnection) {
               // had connection but didnt mark. idc
-              unawaited(db.delete(key));
+              db.deleteAsync(key);
             } else {
               hadError = true; // no connection, will not proceed anymore
             }
           },
         );
-      }
-    }
+      },
+    );
 
     if (itemsAddedToQueue > 0) await queue.onComplete;
 
@@ -144,7 +143,7 @@ class _YoutubeHistoryLinker {
 
   Future<YTMarkVideoWatchedResult> markVideoWatched({required String videoId, required VideoStreamsResult? streamResult, bool errorOnMissingParam = true}) async {
     if (_dbOpenedAccId == null) return YTMarkVideoWatchedResult.noAccount; // no acc signed in
-    if (!settings.youtube.markVideoWatched.value) return YTMarkVideoWatchedResult.userDenied;
+    if (!settings.youtube.markVideoWatched) return YTMarkVideoWatchedResult.userDenied;
 
     if (_hasPendingRequests) {
       executePendingRequests();
@@ -155,7 +154,6 @@ class _YoutubeHistoryLinker {
     }
 
     bool added = false;
-    bool didRequest = false;
 
     if (_hasConnection && !_hasPendingRequests) {
       String? statsPlaybackUrl = streamResult?.statsPlaybackUrl;
@@ -166,7 +164,6 @@ class _YoutubeHistoryLinker {
         statsWatchtimeUrl ??= streamsRes?.statsWatchtimeUrl;
       }
       if (statsPlaybackUrl != null || errorOnMissingParam) {
-        didRequest = true;
         final res = await YoutiPie.history.addVideoToHistory(
           statsPlaybackUrl: statsPlaybackUrl,
           statsWatchtimeUrl: statsWatchtimeUrl,
@@ -179,9 +176,9 @@ class _YoutubeHistoryLinker {
     } else {
       // -- the handling of executing pending requests is different.
       // -- even if `added` is false due to missing params/etc, it will
-      // -- properly get removed while executing pending.
+      // -- properly get removed while exeuting pending.
       _addPendingRequest(videoId: videoId, streamResult: streamResult);
-      return didRequest ? YTMarkVideoWatchedResult.failedAddedAsPending : YTMarkVideoWatchedResult.addedAsPending;
+      return YTMarkVideoWatchedResult.addedAsPending;
     }
   }
 
@@ -195,5 +192,4 @@ enum YTMarkVideoWatchedResult {
   userDenied,
   marked,
   addedAsPending,
-  failedAddedAsPending,
 }

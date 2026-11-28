@@ -6,9 +6,10 @@ import 'package:namida/core/extensions.dart';
 class FunctionExecuteLimiter<T> {
   FunctionExecuteLimiter({
     this.considerRapidAfterNExecutions = 2,
-    this._considerRapid = const Duration(milliseconds: 800),
-    this._executeAfter = const Duration(milliseconds: 800),
-  });
+    Duration considerRapid = const Duration(milliseconds: 800),
+    Duration executeAfter = const Duration(milliseconds: 800),
+  })  : _considerRapid = considerRapid,
+        _executeAfter = executeAfter;
 
   final Duration _considerRapid;
   final Duration _executeAfter;
@@ -52,7 +53,7 @@ class FunctionExecuteLimiter<T> {
       _isRapidlyCallingTimer?.cancel();
       _valueCompleter?.completeIfWasnt(null);
       _valueCompleter = Completer<T?>();
-      _isRapidlyCallingTimer = Timer(_executeAfter, () {
+      _isRapidlyCallingTimer = Timer(const Duration(milliseconds: 800), () {
         fn().then((value) {
           _valueCompleter?.completeIfWasnt(value);
           if (onReExecute != null) onReExecute();

@@ -16,24 +16,19 @@ class _MissingInfoController {
     if (_infoCache[videoId] != null) return _infoCache[videoId]!;
 
     final cache = YoutiPie.cacheBuilder.forMissingInfo(videoId: videoId);
-    return _infoCache[videoId] ??= await cache.read();
+    return _infoCache[videoId] ??= await cache.readAsync();
   }
 
   MissingVideoInfo? fetchMissingInfoCacheSync(String videoId) {
     if (_infoCache[videoId] != null) return _infoCache[videoId]!;
 
     final cache = YoutiPie.cacheBuilder.forMissingInfo(videoId: videoId);
-    return _infoCache[videoId] ??= cache.readSync();
+    return _infoCache[videoId] ??= cache.read();
   }
 
   Future<File?> fetchMissingThumbnail(String videoId, {bool forceRequest = false}) async {
     VideoController.inst.videosPriorityManager.setVideoPriority(videoId, CacheVideoPriority.VIP);
-    final thumbFile = ThumbnailManager.inst.imageUrlToCacheFile(
-      id: videoId,
-      url: null,
-      type: ThumbnailType.video,
-      isTemp: false,
-    );
+    final thumbFile = ThumbnailManager.inst.imageUrlToCacheFile(id: videoId, url: null, type: ThumbnailType.video, isTemp: false);
     if (thumbFile == null) return null; // shouldn't happen
     if (forceRequest == false && await thumbFile.exists()) return thumbFile;
 

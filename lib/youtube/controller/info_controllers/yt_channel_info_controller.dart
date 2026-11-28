@@ -5,14 +5,12 @@ class _ChannelInfoController {
 
   Future<YoutiPieChannelPageResult?> fetchChannelInfo({required String? channelId, String? handle, ExecuteDetails? details}) async {
     final res = await YoutiPie.channel.fetchChannelPage(channelId: channelId, handle: handle, details: details);
-    YoutubeInfoController.memoryCache.channelThumbnails.add(res);
     return res;
   }
 
-  Future<YoutiPieChannelPageResult?> fetchChannelInfoCache(String channelId) async {
-    final res = await YoutiPie.cacheBuilder.forChannel(channelId: channelId).read();
-    YoutubeInfoController.memoryCache.channelThumbnails.add(res);
-    return res;
+  YoutiPieChannelPageResult? fetchChannelInfoSync(String channelId) {
+    final res = YoutiPie.cacheBuilder.forChannel(channelId: channelId);
+    return res.read();
   }
 
   Future<ChannelPageAbout?> fetchChannelAbout({required YoutiPieChannelPageResult channel, ExecuteDetails? details}) async {
@@ -20,20 +18,17 @@ class _ChannelInfoController {
     return res;
   }
 
-  Future<ChannelPageAbout?> fetchChannelAboutCache(String channelId) {
-    return YoutiPie.cacheBuilder.forChannelAbout(channelId: channelId).read();
+  ChannelPageAbout? fetchChannelAboutSync(String channelId) {
+    final res = YoutiPie.cacheBuilder.forChannelAbout(channelId: channelId);
+    return res.read();
   }
 
   Future<YoutiPieChannelTabResult?> fetchChannelTab({required String channelId, required ChannelTab tab, YoutiPieItemsSort? sort, ExecuteDetails? details}) {
-    return YoutiPie.channel.fetchChannelTab(
-      channelId: channelId,
-      tab: tab,
-      sort: sort,
-      details: details,
-    );
+    return YoutiPie.channel.fetchChannelTab(channelId: channelId, tab: tab, sort: sort, details: details);
   }
 
-  Future<YoutiPieChannelTabResult?> fetchChannelTabCache({required String channelId, required ChannelTab tab}) {
-    return YoutiPie.cacheBuilder.forChannelTab(channelId: channelId, tab: tab).read();
+  YoutiPieChannelTabResult? fetchChannelTabSync({required String channelId, required ChannelTab tab}) {
+    final res = YoutiPie.cacheBuilder.forChannelTab(channelId: channelId, tab: tab);
+    return res.read();
   }
 }

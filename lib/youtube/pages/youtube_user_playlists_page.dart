@@ -7,9 +7,7 @@ import 'package:youtipie/youtipie.dart';
 
 import 'package:namida/class/route.dart';
 import 'package:namida/core/dimensions.dart';
-import 'package:namida/core/enums.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
-import 'package:namida/core/ntheme.dart';
 import 'package:namida/core/translations/language.dart';
 import 'package:namida/core/utils.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
@@ -41,73 +39,64 @@ class _YoutubeUserPlaylistsPageState extends State<YoutubeUserPlaylistsPage> {
     const thumbnailItemExtent = thumbnailHeight + 8.0 * 2;
     final horizontalHistory = YoutubeUserHistoryPageHorizontal(pageKey: horizontalHistoryKey);
     return YoutubeMainPageFetcherAccBase<YoutiPieUserPlaylistsResult, PlaylistInfoItemUser>(
-      operation: YoutiPieOperation.fetchUserPlaylists,
-      libraryTab: LibraryTab.ytPlaylists,
-      transparentShimmer: true,
-      topPadding: 12.0,
-      pageHeader: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const _AccountHeader(),
-          horizontalHistory,
-        ],
-      ),
-      onInitState: (wrapper) {
-        YtUtilsPlaylist.activeUserPlaylistsList = wrapper;
-      },
-      onDispose: (wrapper) {
-        YtUtilsPlaylist.activeUserPlaylistsList = null;
-      },
-      onPullToRefresh: () => (horizontalHistoryKey.currentState as dynamic)?.forceFetchFeed() as Future<void>,
-      title: lang.playlists,
-      isSortable: true,
-      searchTextResolver: (playlist) => playlist.title,
-      searchHintText: lang.filterPlaylists,
-      headerTrailing: YoutubeMainPageHeaderIconButton(
-        icon: Broken.add_circle,
-        onPressed: () {
-          YtUtilsPlaylist().promptCreatePlaylist(
-            onButtonConfirm: (playlistTitle, privacy) async {
-              privacy ??= PlaylistPrivacy.private;
-              final newPlaylistId = await YoutubeInfoController.userplaylist.createPlaylist(
-                mainList: YtUtilsPlaylist.activeUserPlaylistsList,
-                title: playlistTitle,
-                initialVideoIds: [],
-                privacy: privacy,
-              );
-              if (newPlaylistId != null) return true;
-              return false;
-            },
-          );
+        transparentShimmer: true,
+        topPadding: 12.0,
+        pageHeader: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const _AccountHeader(),
+            horizontalHistory,
+          ],
+        ),
+        onInitState: (wrapper) {
+          YtUtilsPlaylist.activeUserPlaylistsList = wrapper;
         },
-      ),
-      cacheReader: YoutiPie.cacheBuilder.forUserPlaylists(),
-      cacheReadFn: (reader) async {
-        final res = await reader.read();
-        if (res == null) return null;
-        return await YoutiPie.userplaylist.injectDefaultPlaylistsInUserPlaylists(res);
-      },
-      networkFetcher: (details) => YoutubeInfoController.userplaylist.getUserPlaylists(details: details),
-      itemExtent: thumbnailItemExtent,
-      dummyCard: const YoutubeVideoCardDummy(
-        thumbnailWidth: thumbnailWidth,
-        thumbnailHeight: thumbnailHeight,
-        shimmerEnabled: true,
-      ),
-      itemBuilder: (playlist, index, list) {
-        return YoutubePlaylistCard(
-          queueSource: QueueSourceYoutubeID.ytPlaylistHosted,
-          key: Key(playlist.id),
-          playlist: playlist,
-          subtitle: playlist.infoTexts?.join(' - '), // the second text is mostly like 'updated today' etc
+        onDispose: (wrapper) {
+          YtUtilsPlaylist.activeUserPlaylistsList = null;
+        },
+        onPullToRefresh: () => (horizontalHistoryKey.currentState as dynamic)?.forceFetchFeed() as Future<void>,
+        title: lang.PLAYLISTS,
+        isSortable: true,
+        headerTrailing: NamidaIconButton(
+          icon: Broken.add_circle,
+          iconSize: 22.0,
+          onPressed: () {
+            YtUtilsPlaylist().promptCreatePlaylist(
+              context: context,
+              onButtonConfirm: (playlistTitle, privacy) async {
+                privacy ??= PlaylistPrivacy.private;
+                final newPlaylistId = await YoutubeInfoController.userplaylist.createPlaylist(
+                  mainList: YtUtilsPlaylist.activeUserPlaylistsList,
+                  title: playlistTitle,
+                  initialVideoIds: [],
+                  privacy: privacy,
+                );
+                if (newPlaylistId != null) return true;
+                return false;
+              },
+            );
+          },
+        ),
+        cacheReader: YoutiPie.cacheBuilder.forUserPlaylists(),
+        networkFetcher: (details) => YoutubeInfoController.userplaylist.getUserPlaylists(details: details),
+        itemExtent: thumbnailItemExtent,
+        dummyCard: const YoutubeVideoCardDummy(
           thumbnailWidth: thumbnailWidth,
           thumbnailHeight: thumbnailHeight,
-          firstVideoID: null,
-          isMixPlaylist: playlist.isMix,
-          playOnTap: false,
-        );
-      },
-    );
+          shimmerEnabled: true,
+        ),
+        itemBuilder: (playlist, index, list) {
+          return YoutubePlaylistCard(
+            key: Key(playlist.id),
+            playlist: playlist,
+            subtitle: playlist.infoTexts?.join(' - '), // the second text is mostly like 'updated today' etc
+            thumbnailWidth: thumbnailWidth,
+            thumbnailHeight: thumbnailHeight,
+            firstVideoID: null,
+            isMixPlaylist: playlist.isMix,
+            playOnTap: false,
+          );
+        });
   }
 }
 
@@ -118,57 +107,51 @@ class _AccountHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return ObxO(
       rx: YoutubeAccountController.current.activeAccountChannel,
-      builder: (context, acc) {
-        if (acc == null) return const SizedBox();
-        final title = acc.title;
-        final handler = acc.handler;
-        final showTitle = title != null && title.isNotEmpty;
-        final showHandler = handler.isNotEmpty;
-        return Padding(
-          padding: const EdgeInsets.only(top: 24.0, bottom: 12.0),
-          child: Row(
-            children: [
-              const SizedBox(width: 24.0),
-              YoutubeThumbnail(
-                type: ThumbnailType.channel,
-                key: ValueKey(acc),
-                width: 54.0,
-                forceSquared: false,
-                isImportantInCache: true,
-                customUrl: acc.thumbnails.pick()?.url,
-                isCircle: true,
+      builder: (context, acc) => acc == null
+          ? const SizedBox()
+          : Padding(
+              padding: const EdgeInsets.only(top: 24.0, bottom: 12.0),
+              child: Row(
+                children: [
+                  const SizedBox(width: 24.0),
+                  YoutubeThumbnail(
+                    type: ThumbnailType.channel,
+                    key: Key(acc.id),
+                    width: 54.0,
+                    forceSquared: false,
+                    isImportantInCache: true,
+                    customUrl: acc.thumbnails.pick()?.url,
+                    isCircle: true,
+                  ),
+                  const SizedBox(width: 12.0),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          acc.title,
+                          style: context.textTheme.displayMedium,
+                        ),
+                        const SizedBox(height: 2.0),
+                        Text(
+                          acc.handler,
+                          style: context.textTheme.displaySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12.0),
+                  IconButton.filledTonal(
+                    onPressed: const YoutubeAccountManagePage().navigate,
+                    icon: const Icon(
+                      Broken.edit,
+                    ),
+                  ),
+                  const SizedBox(width: 18.0),
+                ],
               ),
-              const SizedBox(width: 12.0),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (showTitle)
-                      NamidaText(
-                        title,
-                        style: NText.medium,
-                      ),
-                    if (showTitle || showHandler) const SizedBox(height: 2.0),
-                    if (showHandler)
-                      NamidaText(
-                        acc.handler,
-                        style: NText.small,
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12.0),
-              CustomIconButtonTonal(
-                onTap: const YoutubeAccountManagePage().navigate,
-                icon: Broken.edit,
-                dense: false,
-              ),
-              const SizedBox(width: 18.0),
-            ],
-          ),
-        );
-      },
+            ),
     );
   }
 }

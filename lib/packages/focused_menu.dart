@@ -4,12 +4,11 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
-import 'package:namida/core/extensions.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
 
 class FocusedMenuHolder extends StatefulWidget {
   final Widget child;
-  final FocusedMenuDetails Function(GlobalKey containerKey) options;
+  final FocusedMenuDetails Function(Offset childOffset, Size? childSize) options;
   final Function? onPressed;
 
   /// Open with tap insted of long press.
@@ -29,6 +28,18 @@ class FocusedMenuHolder extends StatefulWidget {
 
 class _FocusedMenuHolderState extends State<FocusedMenuHolder> {
   final GlobalKey containerKey = GlobalKey();
+  Offset childOffset = const Offset(0, 0);
+  Size? childSize;
+
+  getOffset() {
+    RenderBox renderBox = containerKey.currentContext!.findRenderObject() as RenderBox;
+    Size size = renderBox.size;
+    Offset offset = renderBox.localToGlobal(Offset.zero);
+    setState(() {
+      childOffset = Offset(offset.dx, offset.dy);
+      childSize = size;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,14 +51,14 @@ class _FocusedMenuHolderState extends State<FocusedMenuHolder> {
           await openMenu(context);
         }
       },
-      onSecondaryTap: widget.openWithTap ? null : () => openMenu(context),
       onLongPress: widget.openWithTap ? null : () => openMenu(context),
       child: widget.child,
     );
   }
 
   Future<void> openMenu(BuildContext context) async {
-    final options = widget.options(containerKey);
+    getOffset();
+    final options = widget.options(childOffset, childSize);
     if (options.onMenuOpen?.call() ?? true) {
       await Navigator.push(
         context,
@@ -69,14 +80,15 @@ class _FocusedMenuHolderState extends State<FocusedMenuHolder> {
 }
 
 class FocusedMenuDetails extends StatelessWidget {
-  final GlobalKey containerKey;
   final List<FocusedMenuItem> menuItems;
   final Duration duration;
   final BoxDecoration? menuBoxDecoration;
+  final Offset childOffset;
   final double menuItemExtent;
+  final Size? childSize;
   final bool animateMenuItems;
   final double blurSize;
-  final double Function(BuildContext context)? menuWidth;
+  final double? menuWidth;
   final Color blurBackgroundColor;
   final double backgroundOpacity;
   final double bottomOffsetHeight;
@@ -94,7 +106,6 @@ class FocusedMenuDetails extends StatelessWidget {
 
   const FocusedMenuDetails({
     super.key,
-    required this.containerKey,
     this.menuItems = const <FocusedMenuItem>[],
     this.duration = const Duration(milliseconds: 100),
     this.menuBoxDecoration,
@@ -116,6 +127,8 @@ class FocusedMenuDetails extends StatelessWidget {
     this.enableBackgroundEffects = false,
     this.menuHeight,
     this.menuOpenAlignment = Alignment.center,
+    required this.childOffset,
+    this.childSize,
   });
 
   void _onDismiss(BuildContext context) {
@@ -126,21 +139,17 @@ class FocusedMenuDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    RenderBox renderBox = containerKey.currentContext!.findRenderObject() as RenderBox;
-    Offset offset = renderBox.localToGlobal(Offset.zero);
-    final childOffset = Offset(offset.dx, offset.dy);
-    final childSize = renderBox.size;
 
-    final maxMenuHeight = this.menuHeight ?? size.height * 0.5;
+    final maxMenuHeight = this.menuHeight ?? size.height * 0.45;
     final listHeight = menuItems.length * menuItemExtent;
 
-    final maxMenuWidth = menuWidth?.call(context) ?? (size.width * 0.70);
+    final maxMenuWidth = menuWidth ?? (size.width * 0.70);
     final menuHeight = listHeight != 0 && listHeight < maxMenuHeight ? listHeight : maxMenuHeight;
-    final leftOffset = (childOffset.dx + maxMenuWidth) < size.width ? childOffset.dx : (childOffset.dx - maxMenuWidth + childSize.width);
-    final topOffset = (childOffset.dy + menuHeight + childSize.height) < size.height - bottomOffsetHeight
-        ? childOffset.dy + childSize.height + menuOffset!
+    final leftOffset = (childOffset.dx + maxMenuWidth) < size.width ? childOffset.dx : (childOffset.dx - maxMenuWidth + childSize!.width);
+    final topOffset = (childOffset.dy + menuHeight + childSize!.height) < size.height - bottomOffsetHeight
+        ? childOffset.dy + childSize!.height + menuOffset!
         : childOffset.dy - menuHeight - menuOffset!;
-    return NamidaPopScope(
+    return WillPopScope(
       onWillPop: () async {
         _onDismiss(context);
         return false;
@@ -153,10 +162,10 @@ class FocusedMenuDetails extends StatelessWidget {
             TapDetector(
               onTap: () => _onDismiss(context),
               child: enableBackgroundEffects
-                  ? BackdropFilter.grouped(
-                      filter: ImageFilter.blur(sigmaX: blurSize, sigmaY: blurSize, tileMode: NamidaBlur.kDefaultTileMode),
+                  ? BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: blurSize, sigmaY: blurSize),
                       child: Container(
-                        color: (blurBackgroundColor).withOpacityExt(backgroundOpacity),
+                        color: (blurBackgroundColor).withValues(alpha: backgroundOpacity),
                       ),
                     )
                   : Container(color: Colors.transparent),
@@ -175,57 +184,51 @@ class FocusedMenuDetails extends StatelessWidget {
                 },
                 tween: Tween(begin: 0.0, end: 1.0),
                 child: Container(
-                  constraints: BoxConstraints(maxWidth: maxMenuWidth),
+                  width: maxMenuWidth,
                   height: menuHeight,
-                  decoration:
-                      menuBoxDecoration ??
+                  decoration: menuBoxDecoration ??
                       BoxDecoration(
-                        color: Colors.grey.shade200,
-                        borderRadius: BorderRadius.all(Radius.circular(borderRadius)),
-                        boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 10, spreadRadius: 1)],
-                      ),
-                  child:
-                      menuWidget ??
-                      SuperSmoothListView.builder(
+                          color: Colors.grey.shade200,
+                          borderRadius: BorderRadius.all(Radius.circular(borderRadius)),
+                          boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 10, spreadRadius: 1)]),
+                  child: menuWidget ??
+                      ListView.builder(
                         itemCount: menuItems.length,
                         padding: EdgeInsets.zero,
                         itemBuilder: (context, index) {
                           final FocusedMenuItem item = menuItems[index];
                           final Widget listItem = TapDetector(
-                            onTap: () {
-                              if (popOnItemTap) Navigator.pop(context);
-                              item.onPressed();
-                            },
-                            child: Container(
-                              alignment: Alignment.center,
-                              margin: const EdgeInsets.only(bottom: 1),
-                              color: item.backgroundColor,
-                              height: menuItemExtent,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 14),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: <Widget>[
-                                    item.title,
-                                    if (item.trailingIcon != null) ...[item.trailingIcon!],
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
+                              onTap: () {
+                                if (popOnItemTap) Navigator.pop(context);
+                                item.onPressed();
+                              },
+                              child: Container(
+                                  alignment: Alignment.center,
+                                  margin: const EdgeInsets.only(bottom: 1),
+                                  color: item.backgroundColor,
+                                  height: menuItemExtent,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 14),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: <Widget>[
+                                        item.title,
+                                        if (item.trailingIcon != null) ...[item.trailingIcon!]
+                                      ],
+                                    ),
+                                  )));
                           if (animateMenuItems) {
                             return TweenAnimationBuilder(
-                              builder: (context, dynamic value, child) {
-                                return Transform(
-                                  transform: Matrix4.rotationX(1.5708 * value),
-                                  alignment: Alignment.bottomCenter,
-                                  child: child,
-                                );
-                              },
-                              tween: Tween(begin: 1.0, end: 0.0),
-                              duration: Duration(milliseconds: index * itemsAnimationDurationMS),
-                              child: listItem,
-                            );
+                                builder: (context, dynamic value, child) {
+                                  return Transform(
+                                    transform: Matrix4.rotationX(1.5708 * value),
+                                    alignment: Alignment.bottomCenter,
+                                    child: child,
+                                  );
+                                },
+                                tween: Tween(begin: 1.0, end: 0.0),
+                                duration: Duration(milliseconds: index * itemsAnimationDurationMS),
+                                child: listItem);
                           } else {
                             return listItem;
                           }

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:namida/core/extensions.dart';
-import 'package:namida/core/ntheme.dart';
+import 'package:namida/core/utils.dart';
 
 class SettingsCard extends StatelessWidget {
   final Widget child;
@@ -23,15 +23,15 @@ class SettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return NContainer(
+    return Container(
       clipBehavior: Clip.antiAlias,
       margin: const EdgeInsets.all(12.0),
-      decoration: (colors) => BoxDecoration(
-        color: colors.card.withOpacityExt(0.6),
+      decoration: BoxDecoration(
+        color: context.theme.cardColor.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(20.0.multipliedRadius),
         boxShadow: [
           BoxShadow(
-            color: colors.shadow.withOpacityExt(0.24),
+            color: context.theme.shadowColor.withAlpha(60),
             spreadRadius: 1,
             blurRadius: 10,
             offset: const Offset(0, 2),
@@ -42,13 +42,13 @@ class SettingsCard extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          NContainer(
+          Container(
             clipBehavior: Clip.antiAlias,
             width: double.infinity,
             // margin: const EdgeInsets.all(12.0),
             padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-            decoration: (colors) => BoxDecoration(
-              color: colors.card.withOpacityExt(0.6),
+            decoration: BoxDecoration(
+              color: context.theme.cardColor.withValues(alpha: 0.6),
               // borderRadius: BorderRadius.circular(20.0.multipliedRadius),
             ),
             child: Row(
@@ -59,19 +59,15 @@ class SettingsCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      NamidaText(
+                      Text(
                         title,
-                        style: const NText(.large, size: .s18),
+                        style: context.textTheme.displayLarge?.copyWith(fontSize: 18.0),
                       ),
-                      if (subtitle != null)
-                        NamidaText(
-                          '⤷ ${subtitle!}',
-                          style: NText.small,
-                        ),
+                      if (subtitle != null) Text(subtitle!, style: context.textTheme.displaySmall),
                     ],
                   ),
                 ),
-                ?trailing,
+                if (trailing != null) trailing!,
               ],
             ),
           ),

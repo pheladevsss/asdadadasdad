@@ -1,11 +1,7 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import 'package:namida/class/color_m.dart';
 import 'package:namida/core/dimensions.dart';
-import 'package:namida/core/extensions.dart';
-import 'package:namida/core/ntheme.dart';
 import 'package:namida/core/utils.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
 import 'package:namida/youtube/widgets/yt_shimmer.dart';
@@ -31,7 +27,7 @@ class YoutubeCard extends StatelessWidget {
   final IconData? smallBoxIcon;
   final bool extractColor;
   final void Function(NamidaColor? color)? onColorReady;
-  final FutureOr<List<NamidaPopupItem>> Function()? menuChildrenDefault;
+  final List<NamidaPopupItem> Function()? menuChildrenDefault;
   final bool isCircle;
   final List<Widget> bottomRightWidgets;
   final bool isImageImportantInCache;
@@ -85,8 +81,8 @@ class YoutubeCard extends StatelessWidget {
       child: Stack(
         alignment: Alignment.bottomRight,
         children: [
-          _YoutubeCardInkWell(
-            checkmarkStatus: checkmarkStatus,
+          NamidaInkWell(
+            bgColor: context.theme.cardColor,
             borderRadius: borderRadius,
             onTap: onTap,
             height: thumbnailHeight + verticalPadding,
@@ -117,7 +113,6 @@ class YoutubeCard extends StatelessWidget {
                 const SizedBox(width: 8.0),
                 Expanded(
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -129,7 +124,7 @@ class YoutubeCard extends StatelessWidget {
                         shimmerEnabled: shimmerEnabled && title == '',
                         child: Text(
                           title,
-                          style: NText.medium.of(context).copyWith(fontSize: 13.0 * fontMultiplier),
+                          style: context.textTheme.displayMedium?.copyWith(fontSize: 13.0 * fontMultiplier),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -142,17 +137,15 @@ class YoutubeCard extends StatelessWidget {
                         shimmerEnabled: shimmerEnabled && subtitle == '',
                         child: Text(
                           subtitle,
-                          style: NText.small
-                              .of(context)
-                              .copyWith(
-                                fontWeight: FontWeight.w400,
-                                fontSize: 13.0 * fontMultiplier,
-                              ),
+                          style: context.textTheme.displaySmall?.copyWith(
+                            fontWeight: FontWeight.w400,
+                            fontSize: 13.0 * fontMultiplier,
+                          ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(height: 3.0),
+                      const SizedBox(height: 4.0),
                       const Spacer(),
                       if (displayChannelThumbnail || displaythirdLineText || checkmarkStatus != null)
                         Row(
@@ -188,12 +181,10 @@ class YoutubeCard extends StatelessWidget {
                                     width: double.infinity,
                                     child: Text(
                                       thirdLineText,
-                                      style: NText.small
-                                          .of(context)
-                                          .copyWith(
-                                            fontWeight: FontWeight.w400,
-                                            fontSize: 11.0 * fontMultiplier,
-                                          ),
+                                      style: context.textTheme.displaySmall?.copyWith(
+                                        fontWeight: FontWeight.w400,
+                                        fontSize: 11.0 * fontMultiplier,
+                                      ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -202,10 +193,7 @@ class YoutubeCard extends StatelessWidget {
                               ),
                             if (checkmarkStatus != null) ...[
                               const Spacer(),
-                              NamidaCheckMark(
-                                size: 14.0,
-                                active: checkmarkStatus!,
-                              ),
+                              NamidaCheckMark(size: 12.0, active: checkmarkStatus!),
                             ],
                           ],
                         ),
@@ -233,9 +221,9 @@ class YoutubeCard extends StatelessWidget {
               right: 0.0,
               child: NamidaPopupWrapper(
                 childrenDefault: menuChildrenDefault,
-                child: const MoreIcon(
-                  iconSize: 16.0,
-                  padding: 8.0,
+                child: const Padding(
+                  padding: EdgeInsets.all(8.0),
+                  child: MoreIcon(iconSize: 16.0),
                 ),
               ),
             ),
@@ -264,7 +252,7 @@ class YoutubeCardMinimal extends StatelessWidget {
   final IconData? smallBoxIcon;
   final bool extractColor;
   final void Function(NamidaColor? color)? onColorReady;
-  final FutureOr<List<NamidaPopupItem>> Function()? menuChildrenDefault;
+  final List<NamidaPopupItem> Function()? menuChildrenDefault;
   final bool isCircle;
   final List<Widget> bottomRightWidgets;
   final bool isImageImportantInCache;
@@ -314,7 +302,7 @@ class YoutubeCardMinimal extends StatelessWidget {
         alignment: Alignment.topRight,
         children: [
           NamidaInkWell(
-            bgColor: NColors.card,
+            bgColor: context.theme.cardColor,
             borderRadius: borderRadius,
             onTap: onTap,
             width: thumbnailWidth,
@@ -356,7 +344,7 @@ class YoutubeCardMinimal extends StatelessWidget {
                         shimmerEnabled: shimmerEnabled && title == '',
                         child: Text(
                           title,
-                          style: NText.medium.of(context).copyWith(fontSize: 13.0 * fontMultiplier),
+                          style: context.textTheme.displayMedium?.copyWith(fontSize: 13.0 * fontMultiplier),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -369,12 +357,10 @@ class YoutubeCardMinimal extends StatelessWidget {
                         shimmerEnabled: shimmerEnabled && subtitle == '',
                         child: Text(
                           subtitle,
-                          style: NText.small
-                              .of(context)
-                              .copyWith(
-                                fontWeight: FontWeight.w400,
-                                fontSize: 13.0 * fontMultiplier,
-                              ),
+                          style: context.textTheme.displaySmall?.copyWith(
+                            fontWeight: FontWeight.w400,
+                            fontSize: 13.0 * fontMultiplier,
+                          ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -402,57 +388,14 @@ class YoutubeCardMinimal extends StatelessWidget {
               right: 0.0,
               child: NamidaPopupWrapper(
                 childrenDefault: menuChildrenDefault,
-                child: const MoreIcon(
-                  iconSize: 14.0,
-                  padding: 6.0,
+                child: const Padding(
+                  padding: EdgeInsets.all(6.0),
+                  child: MoreIcon(iconSize: 14.0),
                 ),
               ),
             ),
         ],
       ),
-    );
-  }
-}
-
-class _YoutubeCardInkWell extends StatelessWidget {
-  final bool? checkmarkStatus;
-  final double borderRadius;
-  final void Function()? onTap;
-  final double height;
-  final Widget child;
-
-  const _YoutubeCardInkWell({
-    required this.checkmarkStatus,
-    required this.borderRadius,
-    required this.onTap,
-    required this.height,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = NColorsData.targetOf(context);
-    late final borderSide = BorderSide(
-      width: 2.0,
-      color: colors.secondary.withOpacityExt(0.5),
-    );
-    final decoration = checkmarkStatus == true
-        ? BoxDecoration(
-            borderRadius: BorderRadius.circular(12.0.multipliedRadius),
-            border: Border(
-              left: borderSide,
-              bottom: borderSide,
-            ),
-          )
-        : null;
-    return NamidaInkWell(
-      animationDurationMS: checkmarkStatus != null ? 200 : 0,
-      bgColor: NColors.card,
-      borderRadius: borderRadius,
-      onTap: onTap,
-      height: height,
-      decoration: decoration ?? const BoxDecoration(),
-      child: child,
     );
   }
 }

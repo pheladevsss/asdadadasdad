@@ -2,20 +2,12 @@ import 'package:flutter/material.dart';
 
 import 'package:history_manager/history_manager.dart';
 
-import 'package:namida/controller/current_color.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
-import 'package:namida/core/ntheme.dart';
-import 'package:namida/core/utils.dart';
-import 'package:namida/ui/widgets/animated_widgets.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
 
 mixin HistoryDaysRebuilderMixin<T extends StatefulWidget, E extends ItemWithDate, S> on State<T> {
   HistoryManager<E, S> get historyManager;
-
-  List<int> get historyDays => _historyDays;
-  List<int> get historyYears => _historyYears;
-  int? get currentActiveYear => _currentActiveYear;
 
   Iterable<E> getHistoryTracks(Map<int, List<E>> history) sync* {
     final map = history;
@@ -24,124 +16,34 @@ mixin HistoryDaysRebuilderMixin<T extends StatefulWidget, E extends ItemWithDate
     }
   }
 
-  int dayToMillis(int day) => HistoryManager.daysSince1970ToMilliseconds(day);
+  int dayToMillis(int day) => day * 24 * 60 * 60 * 1000;
 
-  var _historyDays = <int>[];
-  var _historyYears = <int>[];
-  int? _currentActiveYear;
+  List<int> _listifyHistoryDays() => historyManager.historyMap.value.keys.toList();
+
+  late List<int> historyDays = _listifyHistoryDays();
+
+  void _updateDays() {
+    if (mounted) {
+      setState(() {
+        historyDays = _listifyHistoryDays();
+      });
+    }
+  }
 
   @override
   void initState() {
-    _updateDays();
-    historyManager.modifiedDays.addListener(_updateDaysAndRefresh);
+    historyManager.modifiedDays.addListener(_updateDays);
     super.initState();
   }
 
   @override
   void dispose() {
-    historyManager.modifiedDays.removeListener(_updateDaysAndRefresh);
+    historyManager.modifiedDays.removeListener(_updateDays);
     super.dispose();
   }
 
-  void _updateDaysAndRefresh() {
-    if (mounted) {
-      setState(_updateDays);
-    }
-  }
-
-  void _updateDays() {
-    _historyDays = historyManager.historyMap.value.keys.toFixedList();
-    _historyYears = historyManager.getHistoryYears();
-  }
-
-  ({DateTime anchorDate, DateTime landedDate})? _lastYearJump;
-
-  void onYearTap(int year, double itemExtent, double dayHeaderExtent, {required bool addJumpPadding}) {
-    setState(() => _currentActiveYear = year);
-
-    final dayJumper = HistoryJumpToDayIcon(
-      controller: historyManager,
-      considerInfoBoxPadding: addJumpPadding,
-      itemExtentAndDayHeaderExtent: () => (dayHeaderExtent: dayHeaderExtent, itemExtent: itemExtent),
-    );
-    final currentDate = dayJumper.getCurrentDateFromScrollPosition();
-    if (currentDate == null) return;
-
-    // -- reuse the first tap's date, landed days drift when that date has no listens
-    final lastYearJump = _lastYearJump;
-    final isAtLastYearJump = lastYearJump != null && lastYearJump.landedDate == currentDate;
-    final anchorDate = isAtLastYearJump ? lastYearJump.anchorDate : currentDate;
-    final newDate = anchorDate.copyWith(year: year);
-    dayJumper.scrollToDate(newDate);
-
-    final landedDate = dayJumper.getCurrentDateFromScrollPosition();
-    _lastYearJump = landedDate == null ? null : (anchorDate: anchorDate, landedDate: landedDate);
-  }
-
-  double get yearsRowHeight => 32.0;
-
-  Widget getYearsRowWidget(BuildContext context, void Function(int year) onYearTap, {Widget? trailing}) {
-    final yearsWidget = SmoothSingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-        child: Row(
-          children: [
-            ...historyYears.map(
-              (e) {
-                final isActive = currentActiveYear == e;
-                final yearText = Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
-                  child: NamidaText(
-                    '$e',
-                    style: const NText(.small, weight: FontWeight.w600),
-                    color: NColors.fixed(isActive ? Colors.white.withOpacityExt(0.94) : null),
-                  ),
-                );
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3.0),
-                  child: TapDetector(
-                    onTap: () => onYearTap(e),
-                    child: NBuilder(
-                      selfAnimated: true,
-                      builder: (context, colors) => AnimatedDecoration(
-                        duration: const Duration(milliseconds: 250),
-                        decoration: BoxDecoration(
-                          color: isActive ? CurrentColor.inst.currentColorScheme.withOpacityExt(0.63) : colors.card,
-                          borderRadius: BorderRadius.circular(8.0.multipliedRadius),
-                        ),
-                        child: yearText,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-    return SizedBox(
-      height: yearsRowHeight,
-      width: context.width,
-      child: NColoredBox(
-        color: NColors.scaffold,
-        child: trailing == null
-            ? yearsWidget
-            : Row(
-                children: [
-                  Expanded(
-                    child: yearsWidget,
-                  ),
-                  trailing,
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget? listenOrderWidget(ItemWithDate watch, S subitem, TextStyle? smallTextStyle, {double topRightRadius = 0.0}) {
-    final listens = historyManager.topTracksMapListens.value[subitem];
+  Widget? listenOrderWidget(ItemWithDate watch, S subitem, TextStyle? smallTextStyle) {
+    final listens = historyManager.topTracksMapListens[subitem];
     Widget? topRightWidget;
     if (listens != null) {
       final listensLength = listens.length;
@@ -165,10 +67,7 @@ mixin HistoryDaysRebuilderMixin<T extends StatefulWidget, E extends ItemWithDate
 
     if (topRightWidget != null) {
       topRightWidget = NamidaBlurryContainer(
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(6.0.multipliedRadius),
-          topRight: topRightRadius > 0 ? Radius.circular(topRightRadius.multipliedRadius) : Radius.zero,
-        ),
+        borderRadius: BorderRadius.only(bottomLeft: Radius.circular(6.0.multipliedRadius)),
         padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 2.0),
         child: topRightWidget,
       );

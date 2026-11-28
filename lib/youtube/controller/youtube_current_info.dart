@@ -5,19 +5,9 @@ class _YoutubeCurrentInfoController {
 
   RelatedVideosRequestParams get _relatedVideosParams => const RelatedVideosRequestParams.allowAll(); // -- from settings
   bool get _canShowComments => settings.youtube.youtubeStyleMiniplayer.value;
-  _RelatedVideosType _getRelatedVideosType([bool? preferMix]) {
-    final preferMixRelatedVideos = (preferMix ?? settings.youtube.preferMixRelatedVideos.value) == true;
-    if (preferMixRelatedVideos) {
-      return settings.youtube.personalizedMixPlaylists.value ? .personalizedMixVideos : .nonPersonalizedMixVideos;
-    } else {
-      return settings.youtube.personalizedRelatedVideos.value ? .personalizedRelatedVideos : .nonPersonalizedRelatedVideos;
-    }
-  }
-
-  bool get _dislikeCountEnabled => settings.youtube.ryd.value.enabled;
+  bool get _personzaliedRelatedVideos => settings.youtube.personalizedRelatedVideos.value;
 
   RxBaseCore<YoutiPieVideoPageResult?> get currentVideoPage => _currentVideoPage;
-  RxBaseCore<int?> get currentDislikeCount => _currentDislikeCount;
   RxBaseCore<VideoStreamInfo?> get currentStreamInfo => _currentStreamInfo;
   RxBaseCore<YoutiPieChannelPageResult?> get currentChannelPage => _currentChannelPage;
   RxBaseCore<YoutiPieRelatedVideosResult?> get currentRelatedVideos => _currentRelatedVideos;
@@ -25,7 +15,6 @@ class _YoutubeCurrentInfoController {
   RxBaseCore<bool> get isLoadingVideoPage => _isLoadingVideoPage;
   RxBaseCore<bool> get isLoadingInitialComments => _isLoadingInitialComments;
   RxBaseCore<bool> get isLoadingMoreComments => _isLoadingMoreComments;
-  RxBaseCore<bool> get isLoadingMoreRelatedVideos => _isLoadingMoreRelatedVideos;
 
   /// Used to keep track of current comments sources, mainly to
   /// prevent fetching next comments when cached version is loaded.
@@ -35,7 +24,6 @@ class _YoutubeCurrentInfoController {
   final currentCachedQualities = <NamidaVideo>[].obs;
 
   final _currentVideoPage = Rxn<YoutiPieVideoPageResult>();
-  final _currentDislikeCount = Rxn<int>();
   final _currentStreamInfo = Rxn<VideoStreamInfo>();
   final _currentChannelPage = Rxn<YoutiPieChannelPageResult>();
   final _currentRelatedVideos = Rxn<YoutiPieRelatedVideosResult>();
@@ -44,7 +32,6 @@ class _YoutubeCurrentInfoController {
   final _isLoadingVideoPage = false.obs;
   final _isLoadingInitialComments = false.obs;
   final _isLoadingMoreComments = false.obs;
-  final _isLoadingMoreRelatedVideos = false.obs;
   final _isCurrentCommentsFromCache = Rxn<bool>();
 
   String? _initialCommentsContinuation;
@@ -58,7 +45,6 @@ class _YoutubeCurrentInfoController {
   void resetAll() {
     currentCachedQualities.clear();
     _currentVideoPage.value = null;
-    _currentDislikeCount.value = null;
     _currentStreamInfo.value = null;
     _currentChannelPage.value = null;
     _currentRelatedVideos.value = null;
@@ -67,28 +53,18 @@ class _YoutubeCurrentInfoController {
     _isLoadingInitialComments.value = false;
     _isLoadingVideoPage.value = false;
     _isLoadingMoreComments.value = false;
-    _isLoadingMoreRelatedVideos.value = false;
     _isCurrentCommentsFromCache.value = null;
   }
 
-  Future<void> onPersonalizedRelatedVideosChanged({required bool? personalized, required bool? preferMix}) async {
-    final didChangePreferMix = preferMix != null;
-    preferMix ??= settings.youtube.preferMixRelatedVideos.value;
-    final relatedVideosType = _getRelatedVideosType(preferMix);
-
+  Future<void> onPersonalizedRelatedVideosChanged(bool personalized) async {
     YoutiPieRelatedVideosResult? relatedResult;
-    if (relatedVideosType == .personalizedRelatedVideos) {
+    if (personalized) {
       relatedResult = _currentVideoPage.value?.relatedVideosResult;
     }
-    if (relatedResult == null || didChangePreferMix) {
+    if (relatedResult == null) {
       final videoId = Player.inst.currentVideo?.id ?? _currentVideoPage.value?.videoId;
       if (videoId != null) {
-        final relatedRes = await YoutubeInfoController.video.fetchRelatedVideos(
-          videoId,
-          userPersonalized: relatedVideosType.isUserPersonalized,
-          preferMix: preferMix,
-          details: ExecuteDetails.normal(),
-        );
+        final relatedRes = await YoutubeInfoController.video.fetchRelatedVideos(videoId, personalized, details: ExecuteDetails.normal());
         if (_canSafelyModifyMetadata(videoId)) {
           relatedResult = relatedRes;
         }
@@ -99,68 +75,35 @@ class _YoutubeCurrentInfoController {
 
   Future<bool> updateVideoPageCache(String videoId) async {
     final vidcache = YoutiPie.cacheBuilder.forVideoPage(videoId: videoId);
-    final vidPageCached = await vidcache.read();
+    final vidPageCached = await vidcache.readAsync();
     if (!_canSafelyModifyMetadata(videoId)) return false;
     _currentVideoPage.value = vidPageCached;
 
-    if (_dislikeCountEnabled) {
-      final ryd = YoutiPie.cacheBuilder.forReturnYoutubeDislike(videoId: videoId);
-      final rydCached = await ryd.read();
-      if (!_canSafelyModifyMetadata(videoId)) return false;
-      _currentDislikeCount.value = rydCached?.dislikes;
-    } else {
-      _currentDislikeCount.value = null;
-    }
-
     final streamInfo = YoutiPie.cacheBuilder.forVideoStreams(videoId: videoId);
-    final streamInfoCached = await streamInfo.read();
+    final streamInfoCached = await streamInfo.readAsync();
     if (!_canSafelyModifyMetadata(videoId)) return false;
-    _currentStreamInfo.value = streamInfoCached?.info ?? await YoutubeInfoController.utils.buildVideoStreamInfoFromCache(videoId);
+    _currentStreamInfo.value = streamInfoCached?.info ?? YoutubeInfoController.utils.buildVideoStreamInfoFromCache(videoId);
 
-    final chId = vidPageCached?.channelInfo?.id ?? await YoutubeInfoController.utils.getVideoChannelID(videoId);
-    final chPage = chId == null ? null : await YoutubeInfoController.channel.fetchChannelInfoCache(chId);
+    final chId = vidPageCached?.channelInfo?.id ?? YoutubeInfoController.utils.getVideoChannelID(videoId);
+    final chPage = chId == null ? null : await YoutiPie.cacheBuilder.forChannel(channelId: chId).readAsync();
     if (!_canSafelyModifyMetadata(videoId)) return false;
     _currentChannelPage.value = chPage;
 
-    YoutiPieRelatedVideosResult? relatedVideos = await _getRelatedVideosCache(videoId);
+    final personzaliedRelatedVideos = _personzaliedRelatedVideos;
+    final relatedcache = YoutiPie.cacheBuilder.forRelatedVideos(videoId: videoId, userPersonalized: _personzaliedRelatedVideos);
+    YoutiPieRelatedVideosResult? relatedVideos = await relatedcache.readAsync();
     if (relatedVideos == null) {
-      final relatedVideosType = _getRelatedVideosType();
       final alreadyAnonymous = YoutubeAccountController.current.activeAccountChannel.value == null;
-      if (relatedVideosType == .personalizedRelatedVideos || (alreadyAnonymous && relatedVideosType == .nonPersonalizedRelatedVideos)) {
-        relatedVideos = vidPageCached?.relatedVideosResult;
-      }
+      if (personzaliedRelatedVideos || (alreadyAnonymous && !personzaliedRelatedVideos)) relatedVideos = vidPageCached?.relatedVideosResult;
     }
     if (!_canSafelyModifyMetadata(videoId)) return false;
     _currentRelatedVideos.value = relatedVideos;
     return vidPageCached != null;
   }
 
-  Future<YoutiPieRelatedVideosResult?> _getRelatedVideosCache(String videoId) async {
-    final relatedVideosType = _getRelatedVideosType();
-
-    if (relatedVideosType.isMixVideos) {
-      final mixId = 'RD$videoId';
-      final isPersonalized = relatedVideosType.isUserPersonalized;
-      final mixCache = YoutiPie.cacheBuilder.forMixPlaylistVideos(
-        mixId: mixId,
-        userPersonalized: isPersonalized,
-      );
-      final mixVideos = await mixCache.read();
-      final relatedVideos = mixVideos?.toRelatedVideosResult();
-      return relatedVideos;
-    } else {
-      final relatedcache = YoutiPie.cacheBuilder.forRelatedVideos(
-        videoId: videoId,
-        userPersonalized: relatedVideosType.isUserPersonalized,
-      );
-      YoutiPieRelatedVideosResult? relatedVideos = await relatedcache.read();
-      return relatedVideos;
-    }
-  }
-
   Future<bool> updateCurrentCommentsCache(String videoId) async {
     final commcache = YoutiPie.cacheBuilder.forComments(videoId: videoId);
-    final comms = await commcache.read();
+    final comms = await commcache.readAsync();
     if (!_canSafelyModifyMetadata(videoId)) return false;
     _currentComments.value = comms;
     _isCurrentCommentsFromCache.value = _currentComments.value != null;
@@ -170,48 +113,21 @@ class _YoutubeCurrentInfoController {
   Future<void> updateVideoPage(String videoId, {required bool requestPage, required bool requestComments, CommentsSortType? commentsSort}) async {
     if (!ConnectivityController.inst.hasConnection) {
       snackyy(
-        title: "${lang.error} (${lang.video})",
-        message: lang.noNetworkAvailableToFetchData,
+        title: lang.ERROR,
+        message: lang.NO_NETWORK_AVAILABLE_TO_FETCH_DATA,
         isError: true,
         top: false,
       );
       return;
     }
-
-    bool resetCurrentInfoOnFetch = true;
-
-    final currentPage = _currentVideoPage.value;
-    final maxCacheDurationMin = settings.youtube.maxPageCacheDurationMin.value;
-
-    if (!requestPage) {
-      // -- force set to true if cache duration invalid
-      if (maxCacheDurationMin > 0) {
-        if (maxCacheDurationMin > settings.youtube.kMinutesInMaxDaysForPageCache) {
-          // -- always invalid
-          requestPage = true;
-          resetCurrentInfoOnFetch = false;
-        } else {
-          final timestamp = currentPage?.timestamp;
-          if (timestamp == null || DateTime.now().difference(timestamp).inMinutes > maxCacheDurationMin) {
-            requestPage = true;
-            resetCurrentInfoOnFetch = false;
-          }
-        }
-      }
-    }
-
-    final relatedVideosType = _getRelatedVideosType();
-
     if (!requestPage && !requestComments) {
-      if (relatedVideosType != .personalizedRelatedVideos) _fetchAndUpdateRelatedVideos(videoId, relatedVideosType: relatedVideosType);
-      if (_dislikeCountEnabled) fetchAndUpdateDislikeCount(videoId);
+      if (!_personzaliedRelatedVideos) _fetchAndUpdateRelatedVideos(videoId);
       return;
     }
 
-    if (requestPage && resetCurrentInfoOnFetch) {
+    if (requestPage) {
       if (onVideoPageReset != null) onVideoPageReset!(); // jumps miniplayer to top
       _currentVideoPage.value = null;
-      _currentDislikeCount.value = null;
       _currentRelatedVideos.value = null;
       _currentChannelPage.value = null;
     }
@@ -223,14 +139,14 @@ class _YoutubeCurrentInfoController {
 
     commentsSort ??= YoutubeMiniplayerUiController.inst.currentCommentSort.value;
 
-    if (resetCurrentInfoOnFetch) _isLoadingVideoPage.value = true;
-    final page = await YoutubeInfoController.video.fetchVideoPage(videoId, details: ExecuteDetails.kForceRequest);
-    if (resetCurrentInfoOnFetch) _isLoadingVideoPage.value = false;
+    _isLoadingVideoPage.value = true;
+    final page = await YoutubeInfoController.video.fetchVideoPage(videoId, details: ExecuteDetails.forceRequest());
+    _isLoadingVideoPage.value = false;
 
     if (page != null) {
-      final chId = page.channelInfo?.id ?? await YoutubeInfoController.utils.getVideoChannelID(videoId);
+      final chId = page.channelInfo?.id ?? YoutubeInfoController.utils.getVideoChannelID(videoId);
       if (chId != null) {
-        YoutubeInfoController.channel.fetchChannelInfo(channelId: page.channelInfo?.id, details: ExecuteDetails.kForceRequest).then(
+        YoutubeInfoController.channel.fetchChannelInfo(channelId: page.channelInfo?.id, details: ExecuteDetails.forceRequest()).then(
           (chPage) {
             if (_canSafelyModifyMetadata(videoId)) {
               _currentChannelPage.value = chPage;
@@ -240,21 +156,14 @@ class _YoutubeCurrentInfoController {
       }
     }
 
-    if (_dislikeCountEnabled) {
-      fetchAndUpdateDislikeCount(videoId);
-    }
-
     if (_canSafelyModifyMetadata(videoId)) {
       if (requestPage) {
         _currentVideoPage.value = page; // page is still requested cuz comments need it
       }
-      if (relatedVideosType == .personalizedRelatedVideos) {
+      if (_personzaliedRelatedVideos) {
         _currentRelatedVideos.value = page?.relatedVideosResult;
       } else {
-        _fetchAndUpdateRelatedVideos(
-          videoId,
-          relatedVideosType: relatedVideosType,
-        );
+        _fetchAndUpdateRelatedVideos(videoId);
       }
 
       if (requestComments) {
@@ -264,7 +173,7 @@ class _YoutubeCurrentInfoController {
           final comm = await YoutubeInfoController.comment.fetchComments(
             videoId: videoId,
             continuationToken: commentsContinuation,
-            details: ExecuteDetails.kForceRequest,
+            details: ExecuteDetails.forceRequest(),
           );
           if (_canSafelyModifyMetadata(videoId)) {
             _isLoadingInitialComments.value = false;
@@ -279,43 +188,12 @@ class _YoutubeCurrentInfoController {
     }
   }
 
-  Future<void> _fetchAndUpdateRelatedVideos(String videoId, {required _RelatedVideosType relatedVideosType}) async {
-    final relatedVideos = await YoutubeInfoController.video.fetchRelatedVideos(
-      videoId,
-      userPersonalized: relatedVideosType.isUserPersonalized,
-      preferMix: relatedVideosType.isMixVideos,
-      details: switch (relatedVideosType) {
-        .personalizedRelatedVideos => ExecuteDetails.kForceRequest, // shouldn't even be here, personalized related videos are taken directly from video page
-        .nonPersonalizedRelatedVideos => ExecuteDetails.kForceRequest,
-        .personalizedMixVideos || .nonPersonalizedMixVideos => null,
-      },
-    );
+  Future<void> _fetchAndUpdateRelatedVideos(String videoId, {bool forceRequest = false}) async {
+    if (forceRequest == false && _currentRelatedVideos.value != null) return; // already fetched
+    final relatedVideos = await YoutubeInfoController.video.fetchRelatedVideos(videoId, false, details: ExecuteDetails.forceRequest());
     if (_canSafelyModifyMetadata(videoId)) {
       _currentRelatedVideos.value = relatedVideos;
     }
-  }
-
-  /// Fetches the next page of related videos, returns wether new items were added.
-  Future<bool> updateCurrentRelatedVideos(String videoId) async {
-    final relatedRes = _currentRelatedVideos.value;
-    if (relatedRes == null || !relatedRes.canFetchNext) return false;
-
-    _isLoadingMoreRelatedVideos.value = true;
-    final didFetch = await relatedRes.fetchNext();
-    if (didFetch && _canSafelyModifyMetadata(videoId)) _currentRelatedVideos.refresh();
-    _isLoadingMoreRelatedVideos.value = false;
-    return didFetch;
-  }
-
-  Future<void> fetchAndUpdateDislikeCount(String videoId) async {
-    final dislikeInfo = await YoutubeInfoController.returnyoutubedislike.fetchDislikes(videoId);
-    if (_canSafelyModifyMetadata(videoId)) {
-      _currentDislikeCount.value = dislikeInfo?.dislikes;
-    }
-  }
-
-  void clearCurrentDislikeCount() {
-    _currentDislikeCount.value = null;
   }
 
   /// -- Specify [newSortType] to force refresh. otherwise fetches next.
@@ -339,11 +217,10 @@ class _YoutubeCurrentInfoController {
         final newRes = await YoutubeInfoController.comment.fetchComments(
           videoId: videoId,
           continuationToken: initialContinuation,
-          details: ExecuteDetails.kForceRequest,
+          details: ExecuteDetails.forceRequest(),
         );
         if (newRes != null && _canSafelyModifyMetadata(videoId)) {
           fetchedSuccessfully = true;
-          commentRes.transferLocalItemsTo(newRes);
           _currentComments.value = newRes;
           _isCurrentCommentsFromCache.value = false;
         }
@@ -352,27 +229,4 @@ class _YoutubeCurrentInfoController {
     }
     return fetchedSuccessfully;
   }
-}
-
-enum _RelatedVideosType {
-  personalizedRelatedVideos,
-  nonPersonalizedRelatedVideos,
-  personalizedMixVideos,
-  nonPersonalizedMixVideos,
-  ;
-
-  bool get isUserPersonalized => switch (this) {
-    .personalizedRelatedVideos || .personalizedMixVideos => true,
-    .nonPersonalizedRelatedVideos || .nonPersonalizedMixVideos => false,
-  };
-
-  bool get isRelatedVideoVideos => switch (this) {
-    .personalizedRelatedVideos || .nonPersonalizedRelatedVideos => true,
-    .personalizedMixVideos || .nonPersonalizedMixVideos => false,
-  };
-
-  bool get isMixVideos => switch (this) {
-    .personalizedMixVideos || .nonPersonalizedMixVideos => true,
-    .personalizedRelatedVideos || .nonPersonalizedRelatedVideos => false,
-  };
 }

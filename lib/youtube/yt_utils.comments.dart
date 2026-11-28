@@ -1,27 +1,25 @@
-// ignore_for_file: use_build_context_synchronously
-
 part of 'yt_utils.dart';
 
 class _YTUtilsCommentActions {
   const _YTUtilsCommentActions();
 
   Future<void> createComment({
+    required BuildContext context,
     required String videoId,
     required YoutiPieVideoPageResult? videoPage,
     required RxBaseCore<YoutiPieCommentResult?>? mainList,
   }) async {
     return _createEditCommentOrReply(
+      context: context,
       isEdit: false,
       isReply: false,
-      subtitle: await YoutubeInfoController.utils.getVideoName(videoId) ?? '?',
+      subtitle: YoutubeInfoController.utils.getVideoName(videoId) ?? '?',
       initialComment: null,
       onButtonConfirm: (commentText) async {
         final newComment = await YoutubeInfoController.commentAction.createComment(
-          mainList: mainList?.value ?? await YoutiPie.cacheBuilder.forComments(videoId: videoId).read(),
+          mainList: mainList?.value ?? YoutiPie.cacheBuilder.forComments(videoId: videoId).read(),
           createCommentParams: mainList?.value?.createParams ?? videoPage?.commentResult.createParams,
           content: commentText,
-          videoPage: videoPage,
-          videoId: videoId,
         );
 
         if (newComment != null) {
@@ -35,6 +33,7 @@ class _YTUtilsCommentActions {
   }
 
   Future<void> editComment({
+    required BuildContext context,
     required String videoId,
     required CommentInfoItem comment,
     required RxBaseCore<YoutiPieCommentResult?> mainList,
@@ -42,13 +41,14 @@ class _YTUtilsCommentActions {
     required void Function(CommentInfoItem editedComment)? onEdited,
   }) async {
     return _createEditCommentOrReply(
+      context: context,
       isEdit: true,
       isReply: false,
       subtitle: null,
       initialComment: comment.content.rawText ?? '',
       onButtonConfirm: (commentText) async {
         final editedComment = await YoutubeInfoController.commentAction.editComment(
-          mainList: mainList.value ?? await YoutiPie.cacheBuilder.forComments(videoId: videoId).read(),
+          mainList: mainList.value ?? YoutiPie.cacheBuilder.forComments(videoId: videoId).read(),
           comment: comment,
           content: commentText,
         );
@@ -72,13 +72,11 @@ class _YTUtilsCommentActions {
     required void Function()? onDeleted,
   }) async {
     return await _confirmRemoveCommentOrReply(
-          lang.comment,
           comment.content.rawText ?? '',
           () async {
             final didDelete = await YoutubeInfoController.commentAction.deleteComment(
               comment: comment,
-              mainList: mainList.value ?? await YoutiPie.cacheBuilder.forComments(videoId: videoId).read(),
-              videoPage: _currentVideoPageIfMatch(videoId),
+              mainList: mainList.value ?? YoutiPie.cacheBuilder.forComments(videoId: videoId).read(),
             );
             if (didDelete == true) {
               mainList.refresh();
@@ -95,65 +93,46 @@ class _YTUtilsCommentActions {
   }
 
   Future<void> createReply({
+    required BuildContext context,
     required String videoId,
     required CommentInfoItemBase mainComment,
     required CommentInfoItemBase replyingTo,
-    required Rxn<YoutiPieCommentReplyResult>? mainList,
+    required RxBaseCore<YoutiPieCommentReplyResult?>? mainList,
   }) async {
-    final authorHandler = replyingTo.author?.displayName;
-    final mainCommentId = mainComment.commentId;
+    final authorHandler = mainComment.author?.displayName;
     return _createEditCommentOrReply(
+      context: context,
       isEdit: false,
       isReply: true,
       subtitle: authorHandler ?? '?',
       initialComment: authorHandler == null ? null : '$authorHandler ',
       onButtonConfirm: (replyText) async {
-        final currentList = mainList?.value ?? await YoutiPie.cacheBuilder.forCommentReplies(commentId: mainCommentId).read();
-        final newReply = await YoutubeInfoController.commentAction.createReply(
-          mainList: currentList,
+        final newComment = await YoutubeInfoController.commentAction.createReply(
+          mainList: mainList?.value ?? YoutiPie.cacheBuilder.forCommentReplies(commentId: mainComment.commentId).read(),
           createReplyParams: replyingTo.engagement.createReplyParams,
           content: replyText,
-          mainComment: mainComment is CommentInfoItem ? mainComment : null,
-          commentsList: _currentCommentsIfMatch(videoId),
-          videoPage: _currentVideoPageIfMatch(videoId),
-          videoId: videoId,
         );
 
-        if (newReply == null) {
-          _showError();
-          return false;
+        if (newComment != null) {
+          mainList?.refresh();
+          return true;
         }
-
-        YoutubeInfoController.current.currentComments.refresh();
-
-        if (mainList != null) {
-          if (mainList.value == null) {
-            // -- replies list was never fetched (ex. comment had no replies), so we build one locally.
-            // -- not written to cache, since it would be read later as if it was a complete list.
-            mainList.value =
-                currentList ??
-                YoutiPieCommentReplyResult(
-                  commentId: mainCommentId,
-                  cacheKey: mainCommentId,
-                  items: [newReply],
-                  continuation: mainComment is CommentInfoItem ? mainComment.replyContinuation : null,
-                );
-          } else {
-            mainList.refresh();
-          }
-        }
-        return true;
+        _showError();
+        return false;
       },
     );
   }
 
   Future<void> editReply({
+    required BuildContext context,
     required String videoId,
     required CommentInfoItem mainComment,
     required CommentInfoItemBase reply,
     required RxBaseCore<YoutiPieCommentReplyResult?>? mainList,
   }) async {
+    // return;
     return _createEditCommentOrReply(
+      context: context,
       isEdit: true,
       isReply: true,
       // subtitle: mainComment.author?.displayName ?? '?',
@@ -161,10 +140,9 @@ class _YTUtilsCommentActions {
       initialComment: reply.content.rawText ?? '',
       onButtonConfirm: (replyText) async {
         final editedComment = await YoutubeInfoController.commentAction.editReply(
-          mainList: mainList?.value ?? await YoutiPie.cacheBuilder.forCommentReplies(commentId: mainComment.commentId).read(),
+          mainList: mainList?.value ?? YoutiPie.cacheBuilder.forCommentReplies(commentId: mainComment.commentId).read(),
           reply: reply,
           content: replyText,
-          videoId: videoId,
         );
         if (editedComment != null) {
           mainList?.refresh();
@@ -183,19 +161,14 @@ class _YTUtilsCommentActions {
     required RxBaseCore<YoutiPieCommentReplyResult?>? mainList,
   }) async {
     return await _confirmRemoveCommentOrReply(
-          lang.reply,
           reply.content.rawText ?? '',
           () async {
             final didDelete = await YoutubeInfoController.commentAction.deleteReply(
               reply: reply,
-              mainList: mainList?.value ?? await YoutiPie.cacheBuilder.forCommentReplies(commentId: mainComment.commentId).read(),
-              mainComment: mainComment,
-              commentsList: _currentCommentsIfMatch(videoId),
-              videoPage: _currentVideoPageIfMatch(videoId),
+              mainList: mainList?.value ?? YoutiPie.cacheBuilder.forCommentReplies(commentId: mainComment.commentId).read(),
             );
             if (didDelete == true) {
               mainList?.refresh();
-              YoutubeInfoController.current.currentComments.refresh();
               return true;
             } else {
               _showError();
@@ -207,6 +180,7 @@ class _YTUtilsCommentActions {
   }
 
   Future<void> _createEditCommentOrReply({
+    required BuildContext context,
     required bool isEdit,
     required bool isReply,
     required String? subtitle,
@@ -217,20 +191,20 @@ class _YTUtilsCommentActions {
     if (author == null) return;
 
     await showNamidaBottomSheetWithTextField(
+      context: context,
       displayAccountThumbnail: true,
-      confirmDiscardingEdits: true,
       title: author,
       subtitle: subtitle == null ? null : '-> $subtitle',
       textfieldConfig: BottomSheetTextFieldConfig(
         hintText: initialComment ?? '',
         initalControllerText: initialComment,
-        labelText: isReply ? lang.reply : lang.comment,
+        labelText: isReply ? lang.REPLY : lang.COMMENT,
         validator: (value) {
-          if (value == null || value.isEmpty) return lang.emptyValue;
+          if (value == null || value.isEmpty) return lang.EMPTY_VALUE;
           return null;
         },
       ),
-      buttonText: isEdit ? lang.save : lang.add,
+      buttonText: isEdit ? lang.SAVE : lang.ADD,
       onButtonTap: (commentText) async {
         if (commentText.isEmpty) return false;
         return onButtonConfirm(commentText);
@@ -239,17 +213,7 @@ class _YTUtilsCommentActions {
   }
 
   void _showError() {
-    snackyy(message: lang.failed, isError: true);
-  }
-
-  YoutiPieVideoPageResult? _currentVideoPageIfMatch(String videoId) {
-    final videoPage = YoutubeInfoController.current.currentVideoPage.value;
-    return videoPage?.videoId == videoId ? videoPage : null;
-  }
-
-  YoutiPieCommentResult? _currentCommentsIfMatch(String videoId) {
-    final comments = YoutubeInfoController.current.currentComments.value;
-    return comments?.videoId == videoId ? comments : null;
+    snackyy(message: lang.FAILED, isError: true, displaySeconds: 2);
   }
 
   String? _getCurrentAutorIfActive() {
@@ -259,12 +223,12 @@ class _YTUtilsCommentActions {
       return null;
     }
 
-    String? author = activeChannel.title;
-    if (author?.isEmpty ?? true) author = activeChannel.handler;
+    String author = activeChannel.title;
+    if (author.isEmpty) author = activeChannel.handler;
     return author;
   }
 
-  Future<T?> _confirmRemoveCommentOrReply<T>(String title, String content, Future<T> Function()? onConfirm) async {
+  Future<T?> _confirmRemoveCommentOrReply<T>(String content, Future<T> Function()? onConfirm) async {
     String? author = _getCurrentAutorIfActive();
     if (author == null) return null;
 
@@ -281,24 +245,30 @@ class _YTUtilsCommentActions {
       dialog: CustomBlurryDialog(
         isWarning: true,
         normalTitleStyle: true,
-        title: "${lang.delete}: $title?",
+        title: lang.CONFIRM,
         actions: [
-          CancelButtonDisabled(
-            disabledRx: isDoingStuff,
-          ),
+          const CancelButton(),
           ObxO(
             rx: isDoingStuff,
-            builder: (context, doing) => NamidaButton(
+            builder: (context, doing) => AnimatedEnabled(
               enabled: !doing,
-              isLoading: doing,
-              colorScheme: Colors.red,
-              text: lang.delete.toUpperCase(),
-              onTap: () async {
-                isDoingStuff.value = true;
-                res = await onConfirm!();
-                isDoingStuff.value = false;
-                NamidaNavigator.inst.closeDialog();
-              },
+              child: NamidaButton(
+                text: lang.DELETE.toUpperCase(),
+                textWidget: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (doing) const LoadingIndicator(),
+                    if (doing) const SizedBox(width: 4.0),
+                    NamidaButtonText(lang.DELETE.toUpperCase()),
+                  ],
+                ),
+                onPressed: () async {
+                  isDoingStuff.value = true;
+                  res = await onConfirm!();
+                  isDoingStuff.value = false;
+                  NamidaNavigator.inst.closeDialog();
+                },
+              ),
             ),
           ),
         ],
@@ -313,7 +283,7 @@ class _YTUtilsCommentActions {
                   const SizedBox(width: 12.0),
                   YoutubeThumbnail(
                     type: ThumbnailType.channel,
-                    key: ValueKey(activeAccountChannel),
+                    key: Key(activeAccountChannel.id),
                     width: 32.0,
                     forceSquared: false,
                     isImportantInCache: true,
@@ -321,9 +291,9 @@ class _YTUtilsCommentActions {
                     isCircle: true,
                   ),
                   const SizedBox(width: 12.0),
-                  NamidaText(
+                  Text(
                     author,
-                    style: NText.medium,
+                    style: nampack.textTheme.displayMedium,
                   ),
                 ],
               ),
@@ -332,9 +302,9 @@ class _YTUtilsCommentActions {
               const SizedBox(height: 6.0),
               Padding(
                 padding: const EdgeInsets.all(8.0),
-                child: NamidaText(
+                child: Text(
                   content,
-                  style: NText.medium,
+                  style: nampack.textTheme.displayMedium,
                 ),
               ),
             ],

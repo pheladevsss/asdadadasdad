@@ -1,13 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'package:flutter_scrollbar_modified/flutter_scrollbar_modified.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 
-import 'package:namida/class/count_per_row.dart';
 import 'package:namida/class/route.dart';
-import 'package:namida/class/sort_chain.dart';
-import 'package:namida/controller/history_controller.dart';
-import 'package:namida/controller/indexer_controller.dart';
 import 'package:namida/controller/scroll_search_controller.dart';
 import 'package:namida/controller/search_sort_controller.dart';
 import 'package:namida/controller/settings_controller.dart';
@@ -18,12 +13,10 @@ import 'package:namida/core/icon_fonts/broken_icons.dart';
 import 'package:namida/core/namida_converter_ext.dart';
 import 'package:namida/core/translations/language.dart';
 import 'package:namida/core/utils.dart';
-import 'package:namida/ui/pages/discover_page.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
 import 'package:namida/ui/widgets/expandable_box.dart';
 import 'package:namida/ui/widgets/library/artist_card.dart';
 import 'package:namida/ui/widgets/library/artist_tile.dart';
-import 'package:namida/ui/widgets/sliver_cross_axis_extent_builder.dart';
 import 'package:namida/ui/widgets/sort_by_button.dart';
 
 class ArtistsPage extends StatelessWidget with NamidaRouteWidget {
@@ -31,7 +24,7 @@ class ArtistsPage extends StatelessWidget with NamidaRouteWidget {
   RouteType get route => RouteType.PAGE_artists;
 
   final RxList<String>? artists;
-  final CountPerRow countPerRow;
+  final int countPerRow;
   final bool animateTiles;
   final bool enableHero;
   final MediaType? customType;
@@ -50,10 +43,9 @@ class ArtistsPage extends StatelessWidget with NamidaRouteWidget {
   List<NamidaPopupItem> _getTypeChooserChildren() {
     void onTap(MediaType type) {
       GroupSortType? newArtistSort;
-      final currentSorting = settings.groupSortingOf(MediaType.artist);
-      final firstEntry = currentSorting.entries.first;
+      final currentArtistSort = settings.artistSort.value;
       // -- automatically resorting by the new type
-      switch (firstEntry.type) {
+      switch (currentArtistSort) {
         case GroupSortType.artistsList:
         case GroupSortType.albumArtist:
         case GroupSortType.composer:
@@ -66,203 +58,154 @@ class ArtistsPage extends StatelessWidget with NamidaRouteWidget {
         default:
           null;
       }
-      SortChain<GroupSortType>? newSorting;
-      if (newArtistSort != null) {
-        final otherEntries = currentSorting.entries.skip(1).where((e) => e.type != newArtistSort);
-        final newFirstEntry = SortEntry(newArtistSort, reverse: firstEntry.reverse);
-        newSorting = currentSorting.copyWith(entries: [newFirstEntry, ...otherEntries]);
-      }
-      settings.activeArtistType.save(type);
-      SearchSortController.inst.sortMedia(type, groupSorting: newSorting);
+      settings.save(activeArtistType: type);
+      SearchSortController.inst.sortMedia(type, groupSortBy: newArtistSort, reverse: null);
     }
 
     return [
       NamidaPopupItem(
-        icon: MediaType.artist.toIcon(),
-        title: lang.artist,
-        selected: MediaType.artist == settings.activeArtistType.value,
+        icon: Broken.microphone,
+        title: lang.ARTIST,
         onTap: () => onTap(MediaType.artist),
       ),
       NamidaPopupItem(
-        icon: MediaType.albumArtist.toIcon(),
-        title: lang.albumArtist,
-        selected: MediaType.albumArtist == settings.activeArtistType.value,
+        icon: Broken.user,
+        title: lang.ALBUM_ARTIST,
         onTap: () => onTap(MediaType.albumArtist),
       ),
       NamidaPopupItem(
-        icon: MediaType.composer.toIcon(),
-        title: lang.composer,
-        selected: MediaType.composer == settings.activeArtistType.value,
+        icon: Broken.profile_2user,
+        title: lang.COMPOSER,
         onTap: () => onTap(MediaType.composer),
-      ),
-      NamidaPopupItem(
-        icon: Broken.hierarchy_3,
-        title: lang.discoverPage,
-        hasDividerAbove: true,
-        onTap: const DiscoverPage().navigate,
       ),
     ];
   }
 
-  ScrollbarThumbLabelResolver? _createThumbLabel() {
-    final artistType = settings.activeArtistType.value;
-    final artists = SearchSortController.inst.artistSearchList.value;
-    final labelOf = SearchSortController.inst.getArtistsSortLabelResolver(artistType);
-    return NamidaScrollbar.createListThumbLabel(artists, labelOf);
-  }
-
   @override
   Widget build(BuildContext context) {
-    const libraryTab = LibraryTab.artists;
-    final scrollController = libraryTab.scrollController;
-    final countPerRowResolved = countPerRow.resolve(context);
-    final isCustomList = artists != null;
+    final scrollController = LibraryTab.artists.scrollController;
+    final artistDimensions = Dimensions.inst.getArtistCardDimensions(countPerRow);
 
-    const listHeader = ExpandableBoxEmptyAnimatedPadding(tab: libraryTab);
-
+    final artistTypeColor = context.theme.colorScheme.onSecondaryContainer.withValues(alpha: 0.8);
     return BackgroundWrapper(
-      child: AnimationLimiter(
-        child: ObxO(
-          rx: artists ?? SearchSortController.inst.artistSearchList,
-          builder: (context, finalArtists) => Obx(
-            (context) {
-              final artistTypeSettings = settings.activeArtistType.valueR;
-              final artistType = customType ?? artistTypeSettings;
-
-              final sorting = settings.groupSortingOfR(artistType);
-              final sort = sorting.entries.first.type;
-
-              final sortTextIsUseless =
-                  sort == GroupSortType.artistsList ||
-                  (countPerRowResolved == 1 && (sort == GroupSortType.albumsCount || sort == GroupSortType.numberOfTracks || sort == GroupSortType.duration));
-              final extraTextResolver = sortTextIsUseless ? null : SearchSortController.inst.getArtistsExtraTextResolver(artistType, sort);
-
-              final pageWidget = NamidaScrollbar(
-                controller: scrollController,
-                thumbLabel: isCustomList ? null : _createThumbLabel,
-                child: SmoothCustomScrollView(
-                  controller: scrollController,
-                  slivers: [
-                    if (!isCustomList) const SliverToBoxAdapter(child: listHeader),
-                    countPerRowResolved == 1
-                        ? ObxPrefer(
-                            enabled: sort.requiresHistory,
-                            rx: HistoryController.inst.topTracksMapListens,
-                            builder: (context, _) => SliverFixedExtentList.builder(
-                              itemCount: finalArtists.length,
-                              itemExtent: 65.0 + 2.0 * 9,
-                              itemBuilder: (context, i) {
-                                final artist = finalArtists[i];
-                                final tracks = artist.getArtistTracksFor(artistType);
-                                return AnimatingTile(
-                                  position: i,
-                                  shouldAnimate: _shouldAnimate,
-                                  allowTilting: true,
-                                  child: ArtistTile(
-                                    tracks: tracks,
-                                    name: artist,
-                                    albums: tracks.toUniqueAlbums(),
-                                    type: artistType,
-                                    extraText: extraTextResolver?.call(artist, tracks),
-                                  ),
-                                );
-                              },
-                            ),
-                          )
-                        : ObxPrefer(
-                            enabled: sort.requiresHistory,
-                            rx: HistoryController.inst.topTracksMapListens,
-                            builder: (context, _) => SliverCrossAxisExtentBuilder(
-                              builder: (context, crossAxisExtent) {
-                                const childAspectRatio = 0.88;
-                                final cardWidth = crossAxisExtent / countPerRowResolved;
-                                final cardHeight = cardWidth / childAspectRatio;
-                                return SliverGrid.builder(
-                                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: countPerRowResolved,
-                                    childAspectRatio: childAspectRatio,
-                                    mainAxisSpacing: 8.0,
-                                  ),
-                                  itemCount: finalArtists.length,
-                                  itemBuilder: (context, i) {
-                                    final artist = finalArtists[i];
-                                    final tracks = artist.getArtistTracksFor(artistType);
-                                    return AnimatingGrid(
-                                      countPerRowResolved: countPerRowResolved,
-                                      columnCount: finalArtists.length,
-                                      position: i,
-                                      shouldAnimate: _shouldAnimate,
-                                      child: ArtistCard(
-                                        name: artist,
-                                        artist: tracks,
-                                        type: artistType,
-                                        bottomCenterText: extraTextResolver?.call(artist, tracks),
-                                        width: cardWidth,
-                                        height: cardHeight,
+      child: NamidaScrollbar(
+        controller: scrollController,
+        child: AnimationLimiter(
+          child: ObxO(
+            rx: artists ?? SearchSortController.inst.artistSearchList,
+            builder: (context, finalArtists) => Obx(
+              (context) {
+                final artistTypeSettings = settings.activeArtistType.valueR;
+                final artistType = customType ?? artistTypeSettings;
+                final artistTypeText = artistType.toText();
+                final artistLeftText = finalArtists.length.displayKeyword(artistTypeText, artistTypeText);
+                return Column(
+                  children: [
+                    ExpandableBox(
+                      enableHero: enableHero,
+                      gridWidget: ChangeGridCountWidget(
+                        currentCount: settings.artistGridCount.valueR,
+                        onTap: () {
+                          final newCount = ScrollSearchController.inst.animateChangingGridSize(LibraryTab.artists, countPerRow);
+                          settings.save(artistGridCount: newCount);
+                        },
+                      ),
+                      isBarVisible: LibraryTab.artists.isBarVisible.valueR,
+                      showSearchBox: LibraryTab.artists.isSearchBoxVisible.valueR,
+                      leftText: customType != null ? artistLeftText : '',
+                      leftWidgets: customType != null
+                          ? []
+                          : [
+                              NamidaPopupWrapper(
+                                childrenDefault: _getTypeChooserChildren,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Broken.arrange_circle,
+                                      size: 14.0,
+                                      color: artistTypeColor,
+                                    ),
+                                    const SizedBox(width: 4.0),
+                                    Text(
+                                      artistLeftText,
+                                      style: context.textTheme.displayMedium?.copyWith(
+                                        color: artistTypeColor,
                                       ),
-                                    );
-                                  },
-                                );
-                              },
-                            ),
-                          ),
-                    kBottomPaddingWidgetSliver,
-                  ],
-                ),
-              );
-              if (isCustomList) return pageWidget;
-
-              final Function({required int count}) countToText = switch (artistType) {
-                MediaType.artist => lang.countArtists,
-                MediaType.albumArtist => lang.countAlbumArtists,
-                MediaType.composer => lang.countComposers,
-                _ => ({required int count}) => '',
-              };
-              final finalArtistsLength = finalArtists.length;
-              final totalArtistsLength = Indexer.inst.getArtistMapFor(artistType).valueR.length;
-              final artistLeftText = finalArtistsLength != totalArtistsLength
-                  ? '$finalArtistsLength/${countToText(count: totalArtistsLength)}'
-                  : countToText(count: finalArtistsLength);
-
-              final sortReverse = sorting.reverse;
-              final sortByMenu = SortByMenu(
-                title: sort.toText(),
-                popupMenuChild: const SortByMenuArtists(),
-                isCurrentlyReversed: sortReverse,
-                onReverseIconTap: () => SearchSortController.inst.sortMedia(settings.activeArtistType.value, reverse: !sortReverse),
-              );
-
-              return ExpandableBoxColumn(
-                tab: libraryTab,
-                header: ExpandableBox(
-                  enableHero: enableHero,
-                  gridWidget: const ChangeGridCountWidget(
-                    tab: libraryTab,
-                  ),
-                  isBarVisible: libraryTab.isBarVisible.valueR,
-                  leftText: '',
-                  leftTextIcon: artistType.toIcon(),
-                  leftWidgets: [
-                    NamidaPopupWrapper(
-                      childrenDefault: _getTypeChooserChildren,
-                      childBuilder: (openMenu) => ExpandableBoxChip(
-                        icon: artistType.toIcon(),
-                        label: artistLeftText,
-                        showArrow: true,
-                        onTap: openMenu,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                      onFilterIconTap: () => ScrollSearchController.inst.switchSearchBoxVisibilty(LibraryTab.artists),
+                      onCloseButtonPressed: () => ScrollSearchController.inst.clearSearchTextField(LibraryTab.artists),
+                      sortByMenuWidget: SortByMenu(
+                        title: settings.artistSort.valueR.toText(),
+                        popupMenuChild: () => const SortByMenuArtists(),
+                        isCurrentlyReversed: settings.artistSortReversed.valueR,
+                        onReverseIconTap: () => SearchSortController.inst.sortMedia(settings.activeArtistType.value, reverse: !settings.artistSortReversed.value),
+                      ),
+                      textField: () => CustomTextFiled(
+                        textFieldController: LibraryTab.artists.textSearchController,
+                        textFieldHintText: lang.FILTER_ARTISTS,
+                        onTextFieldValueChanged: (value) => SearchSortController.inst.searchMedia(value, settings.activeArtistType.value),
                       ),
                     ),
+                    if (countPerRow == 1)
+                      Expanded(
+                        child: ListView.builder(
+                          controller: scrollController,
+                          itemCount: finalArtists.length,
+                          padding: kBottomPaddingInsets,
+                          itemExtent: 65.0 + 2.0 * 9,
+                          itemBuilder: (BuildContext context, int i) {
+                            final artist = finalArtists[i];
+                            final tracks = artist.getArtistTracksFor(artistType);
+                            return AnimatingTile(
+                              position: i,
+                              shouldAnimate: _shouldAnimate,
+                              child: ArtistTile(
+                                tracks: tracks,
+                                name: artist,
+                                albums: tracks.toUniqueAlbums(),
+                                type: artistType,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    if (countPerRow > 1)
+                      Expanded(
+                        child: GridView.builder(
+                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: countPerRow,
+                            childAspectRatio: 0.88,
+                            mainAxisSpacing: 8.0,
+                          ),
+                          controller: scrollController,
+                          itemCount: finalArtists.length,
+                          padding: kBottomPaddingInsets,
+                          itemBuilder: (BuildContext context, int i) {
+                            final artist = finalArtists[i];
+                            final tracks = artist.getArtistTracksFor(artistType);
+                            return AnimatingGrid(
+                              columnCount: finalArtists.length,
+                              position: i,
+                              shouldAnimate: _shouldAnimate,
+                              child: ArtistCard(
+                                dimensions: artistDimensions,
+                                name: artist,
+                                artist: tracks,
+                                type: artistType,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
                   ],
-                  onSearchBoxVisibilityChange: (newShow) => ScrollSearchController.inst.onSearchBoxVisibiltyChange(libraryTab, newShow),
-                  onCloseButtonPressed: () => ScrollSearchController.inst.clearSearchTextField(libraryTab),
-                  sortByMenuWidget: sortByMenu,
-                  textFieldController: libraryTab.textSearchControllerR,
-                  textFieldHintText: lang.filterArtists,
-                  onTextFieldValueChanged: (value) => SearchSortController.inst.searchMedia(value, settings.activeArtistType.value),
-                ),
-                page: pageWidget,
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),

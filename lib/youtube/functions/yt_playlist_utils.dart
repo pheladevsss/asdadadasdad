@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:nampack/core/main_utils.dart';
 import 'package:playlist_manager/module/playlist_id.dart';
-import 'package:playlist_manager/playlist_manager.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:youtipie/class/execute_details.dart';
 import 'package:youtipie/class/result_wrapper/list_wrapper_base.dart';
 import 'package:youtipie/class/result_wrapper/playlist_mix_result.dart';
@@ -14,19 +15,16 @@ import 'package:youtipie/class/stream_info_item/stream_info_item.dart';
 import 'package:youtipie/class/youtipie_feed/playlist_basic_info.dart';
 import 'package:youtipie/class/youtipie_feed/playlist_info_item_user.dart';
 import 'package:youtipie/core/enum.dart';
-import 'package:youtipie/core/playlist_id_utils.dart';
 import 'package:youtipie/youtipie.dart';
 
 import 'package:namida/class/route.dart';
 import 'package:namida/controller/navigator_controller.dart';
 import 'package:namida/controller/player_controller.dart';
-import 'package:namida/core/constants.dart';
 import 'package:namida/core/enums.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/functions.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
 import 'package:namida/core/namida_converter_ext.dart';
-import 'package:namida/core/ntheme.dart';
 import 'package:namida/core/translations/language.dart';
 import 'package:namida/core/utils.dart';
 import 'package:namida/packages/three_arched_circle.dart';
@@ -38,7 +36,6 @@ import 'package:namida/youtube/controller/youtube_playlist_controller.dart';
 import 'package:namida/youtube/functions/add_to_playlist_sheet.dart';
 import 'package:namida/youtube/pages/yt_playlist_download_subpage.dart';
 import 'package:namida/youtube/pages/yt_playlist_subpage.dart';
-import 'package:namida/youtube/widgets/yt_thumbnail.dart';
 import 'package:namida/youtube/yt_utils.dart';
 
 class YtUtilsPlaylist {
@@ -46,38 +43,43 @@ class YtUtilsPlaylist {
   static final activePlaylists = <YoutiPiePlaylistEditCallbacks>[];
 
   Future<void> promptCreatePlaylist({
+    required BuildContext context,
     required FutureOr<bool> Function(String title, PlaylistPrivacy? privacy) onButtonConfirm,
-  }) => _promptCreateOrEditPlaylist(
-    isEdit: false,
-    playlistId: null,
-    initialTitle: null,
-    initialDescription: null,
-    initialPrivacy: null,
-    onButtonConfirm: (text, _, privacy, _) => onButtonConfirm(text, privacy),
-  );
+  }) =>
+      _promptCreateOrEditPlaylist(
+        context: context,
+        isEdit: false,
+        playlistId: null,
+        initialTitle: null,
+        initialDescription: null,
+        initialPrivacy: null,
+        onButtonConfirm: (text, _, privacy) => onButtonConfirm(text, privacy),
+      );
 
   Future<void> promptEditPlaylist({
+    required BuildContext context,
     required YoutiPiePlaylistResult playlist,
     required PlaylistInfoItemUser userPlaylist,
-    required FutureOr<bool> Function(String title, String? description, PlaylistPrivacy? privacy, bool? newVideosAtTop) onButtonConfirm,
-  }) => _promptCreateOrEditPlaylist(
-    isEdit: true,
-    playlistId: playlist.info.id.isNotEmpty ? playlist.info.id : userPlaylist.id,
-    initialTitle: playlist.info.title.isNotEmpty ? playlist.info.title : userPlaylist.title,
-    initialDescription: playlist.info.description,
-    initialPrivacy: playlist.info.privacy ?? userPlaylist.privacy,
-    initialNewVideosAtTop: playlist.info.hostedParams.addNewVideosToTop.value,
-    onButtonConfirm: onButtonConfirm,
-  );
+    required FutureOr<bool> Function(String title, String? description, PlaylistPrivacy? privacy) onButtonConfirm,
+  }) =>
+      _promptCreateOrEditPlaylist(
+        context: context,
+        isEdit: true,
+        playlistId: playlist.info.id.isNotEmpty ? playlist.info.id : userPlaylist.id,
+        initialTitle: playlist.info.title.isNotEmpty ? playlist.info.title : userPlaylist.title,
+        initialDescription: playlist.info.description,
+        initialPrivacy: playlist.info.privacy ?? userPlaylist.privacy,
+        onButtonConfirm: onButtonConfirm,
+      );
 
   Future<void> _promptCreateOrEditPlaylist({
+    required BuildContext context,
     required bool isEdit,
     required String? playlistId,
     required String? initialTitle,
     required String? initialDescription,
     required PlaylistPrivacy? initialPrivacy,
-    bool? initialNewVideosAtTop,
-    required FutureOr<bool> Function(String title, String? description, PlaylistPrivacy? privacy, bool? newVideosAtTop) onButtonConfirm,
+    required FutureOr<bool> Function(String title, String? description, PlaylistPrivacy? privacy) onButtonConfirm,
   }) async {
     final privacyIconsLookup = {
       PlaylistPrivacy.public: Broken.global,
@@ -85,7 +87,6 @@ class YtUtilsPlaylist {
       PlaylistPrivacy.private: Broken.lock_1,
     };
     final privacyRx = (isEdit ? initialPrivacy : PlaylistPrivacy.private).obs;
-    final newVideosAtTopRx = Rxn<bool>(initialNewVideosAtTop);
     final titleController = TextEditingController(text: initialTitle);
     final descriptionController = isEdit ? TextEditingController(text: initialDescription) : null;
 
@@ -117,15 +118,16 @@ class YtUtilsPlaylist {
     }
 
     await showNamidaBottomSheetWithTextField(
-      title: lang.configure,
+      context: context,
+      title: lang.CONFIGURE,
       isInitiallyLoading: isInitiallyLoading,
       textfieldConfig: BottomSheetTextFieldConfigWC(
         controller: titleController,
         hintText: initialTitle ?? '',
         maxLength: YoutubeInfoController.userplaylist.MAX_PLAYLIST_NAME,
-        labelText: lang.name,
+        labelText: lang.NAME,
         validator: (value) {
-          if (value == null || value.isEmpty) return lang.pleaseEnterAName;
+          if (value == null || value.isEmpty) return lang.PLEASE_ENTER_A_NAME;
           return YoutubeInfoController.userplaylist.validatePlaylistTitle(value);
         },
       ),
@@ -136,75 +138,62 @@ class YtUtilsPlaylist {
                 controller: descriptionController,
                 hintText: initialDescription ?? '',
                 maxLength: YoutubeInfoController.userplaylist.MAX_PLAYLIST_DESCRIPTION,
-                labelText: lang.description,
+                labelText: lang.DESCRIPTION,
                 validator: (value) => null,
               ),
             ],
       extraItemsBuilder: (formState) => Column(
         children: [
           const SizedBox(height: 12.0),
-          Row(
-            children: [
-              Expanded(
-                child: SmoothSingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: ObxO(
-                    rx: privacyRx,
-                    builder: (context, privacy) => Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: PlaylistPrivacy.values.map(
-                        (e) {
-                          final trailing =
-                              NamidaCheckMark(
-                                size: 16.0,
-                                active: privacy == e,
-                              ).animateEntrance(
-                                showWhen: privacy == e,
-                                allCurves: Curves.fastLinearToSlowEaseIn,
-                                durationMS: 300,
-                              );
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                            child: NBuilder(
-                              selfAnimated: true,
-                              builder: (context, colors) => NamidaInkWellButton(
-                                icon: privacyIconsLookup[e],
-                                text: e.toText(),
-                                bgColor: colors.secondaryContainer.withOpacityExt(privacy == e ? 0.5 : 0.2),
-                                onTap: () => privacyRx.value = e,
-                                trailing: trailing,
-                              ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: ObxO(
+              rx: privacyRx,
+              builder: (context, privacy) => Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: PlaylistPrivacy.values.map(
+                  (e) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4.0),
+                      child: NamidaInkWellButton(
+                        icon: privacyIconsLookup[e],
+                        text: e.toText(),
+                        bgColor: context.theme.colorScheme.secondaryContainer.withValues(alpha: privacy == e ? 0.5 : 0.2),
+                        onTap: () => privacyRx.value = e,
+                        trailing: const SizedBox(
+                          width: 16.0,
+                          height: 16.0,
+                          child: Checkbox.adaptive(
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.all(Radius.circular(6.0)),
                             ),
-                          );
-                        },
-                      ).toFixedList(),
-                    ),
-                  ),
-                ),
+                            value: true,
+                            onChanged: null,
+                          ),
+                        ).animateEntrance(
+                          showWhen: privacy == e,
+                          allCurves: Curves.fastLinearToSlowEaseIn,
+                          durationMS: 300,
+                        ),
+                      ),
+                    );
+                  },
+                ).toList(),
               ),
-              if (isEdit)
-                _PlaylistSettingsMenuButton(
-                  newVideosAtTopRx: newVideosAtTopRx,
-                ),
-            ],
+            ),
           ),
         ],
       ),
-      buttonText: isEdit ? lang.save : lang.add,
+      buttonText: isEdit ? lang.SAVE : lang.ADD,
       onButtonTap: (title) async {
         if (title.isEmpty) return false;
         final description = descriptionController?.text;
-        return onButtonConfirm(
-          title,
-          description,
-          privacyRx.value,
-          newVideosAtTopRx.value == initialNewVideosAtTop ? null : newVideosAtTopRx.value,
-        );
+        return onButtonConfirm(title, description, privacyRx.value);
       },
     );
     Future.delayed(const Duration(milliseconds: 2000), () {
       privacyRx.close();
-      newVideosAtTopRx.close();
       try {
         titleController.dispose();
       } catch (_) {}
@@ -225,13 +214,12 @@ extension YoutubePlaylistShare on YoutubePlaylist {
       dialogBuilder: (theme) => CustomBlurryDialog(
         isWarning: true,
         normalTitleStyle: true,
-        bodyText: "${lang.delete}: $name?",
+        bodyText: "${lang.DELETE}: $name?",
         actions: [
           const CancelButton(),
           NamidaButton(
-            colorScheme: Colors.red,
-            text: lang.delete.toUpperCase(),
-            onTap: () {
+            text: lang.DELETE.toUpperCase(),
+            onPressed: () {
               deleted = true;
               NamidaNavigator.inst.closeDialog();
               YoutubePlaylistController.inst.removePlaylist(this);
@@ -244,53 +232,38 @@ extension YoutubePlaylistShare on YoutubePlaylist {
   }
 
   Future<String?> showRenamePlaylistSheet({
+    required BuildContext context,
     required String playlistName,
   }) async {
-    final descriptionController = TextEditingController(text: comment);
-    final newName = await showNamidaBottomSheetWithTextField(
-      title: lang.edit,
+    return await showNamidaBottomSheetWithTextField(
+      context: context,
+      title: lang.RENAME_PLAYLIST,
       textfieldConfig: BottomSheetTextFieldConfig(
         initalControllerText: playlistName,
         hintText: playlistName,
-        labelText: lang.name,
-        validator: (value) => value == playlistName ? null : YoutubePlaylistController.inst.validatePlaylistName(value),
+        labelText: lang.NAME,
+        validator: (value) => YoutubePlaylistController.inst.validatePlaylistName(value),
       ),
-      extraTextfieldsConfig: [
-        BottomSheetTextFieldConfigWC(
-          controller: descriptionController,
-          hintText: '',
-          labelText: lang.description,
-          validator: (value) => null,
-        ),
-      ],
-      buttonText: lang.save,
+      buttonText: lang.SAVE,
       onButtonTap: (text) async {
-        String name = playlistName;
-        if (text != playlistName) {
-          final didRename = await YoutubePlaylistController.inst.renamePlaylist(playlistName, text);
-          if (!didRename) {
-            snackyy(title: lang.error, message: lang.couldntRenamePlaylist);
-            return false;
-          }
-          name = text;
+        final didRename = await YoutubePlaylistController.inst.renamePlaylist(playlistName, text);
+        if (didRename) {
+          return true;
+        } else {
+          snackyy(title: lang.ERROR, message: lang.COULDNT_RENAME_PLAYLIST);
+          return false;
         }
-        final newDescription = descriptionController.text.trim();
-        YoutubePlaylistController.inst.updatePlaylistsMetadata({name: PlaylistMetadataEdit(comment: newDescription)});
-        return true;
       },
     );
-    descriptionController.dispose();
-    return newName;
   }
 }
 
 extension PlaylistBasicInfoExt on PlaylistBasicInfo {
   /// Videos are accessible through [YoutiPiePlaylistResult.items] getter.
-  Future<YoutiPieFetchAllResType> fetchAllPlaylistStreams({
+  Future<bool> fetchAllPlaylistStreams({
     required bool showProgressSheet,
     required YoutiPiePlaylistResultBase playlist,
     VoidCallback? onStart,
-    VoidCallback? onProgress,
     VoidCallback? onEnd,
     void Function(YoutiPieFetchAllRes fetchAllRes)? controller,
     ExecuteDetails? executeDetails,
@@ -299,11 +272,10 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
     final fetchAllRes = playlist.fetchAll(
       onProgress: () {
         currentCount.value = playlist.items.length;
-        onProgress?.call();
       },
       details: executeDetails,
     );
-    if (fetchAllRes == null) return YoutiPieFetchAllResType.alreadyDone; // no continuation left
+    if (fetchAllRes == null) return true; // no continuation left
 
     controller?.call(fetchAllRes);
 
@@ -316,24 +288,23 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
     if (showProgressSheet) {
       WidgetsFlutterBinding.ensureInitialized().addPostFrameCallback(
         (timeStamp) async {
-          final rootContext = namida.rootNavigatorKey.currentContext;
+          final rootContext = nampack.rootNavigatorKey.currentContext;
           if (rootContext != null) {
             popSheet = Navigator.of(rootContext, rootNavigator: true).maybePop;
-            void onSheetClose() {
-              popSheet = null;
-              if (fetchAllRes.isExecuting) {
-                // cancel if closed manually
-                fetchAllRes.cancel();
-              }
-            }
-
-            NamidaNavigator.inst
-                .showSheet(
-                  isDismissible: false,
-                  builder: (context, bottomPadding, maxWidth, maxHeight) {
-                    final iconSize = maxWidth * 0.5;
-                    const iconColor = NColors(.onSurface, opacity: 0.6);
-                    return Padding(
+            await Future.delayed(Duration.zero);
+            showModalBottomSheet(
+              // ignore: use_build_context_synchronously
+              context: rootContext,
+              useRootNavigator: true,
+              isDismissible: false,
+              builder: (context) {
+                final iconSize = context.width * 0.5;
+                final iconColor = context.theme.colorScheme.onSurface.withValues(alpha: 0.6);
+                return _DisposableWidget(
+                  onDispose: fetchAllRes.cancel,
+                  child: SizedBox(
+                    width: context.width,
+                    child: Padding(
                       padding: const EdgeInsets.all(32.0),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -341,17 +312,15 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
                           Obx(
                             (context) {
                               final totalC = totalCount.valueR;
-                              return CustomAnimatedSwitcher(
+                              return AnimatedSwitcher(
                                 key: const Key('circle_switch'),
                                 duration: switchAnimationDurHalf,
                                 child: totalC == null || currentCount.valueR < totalC
-                                    ? NBuilder(
-                                        builder: (context, colors) => ThreeArchedCircle(
-                                          size: iconSize,
-                                          color: iconColor.resolve(colors),
-                                        ),
+                                    ? ThreeArchedCircle(
+                                        size: iconSize,
+                                        color: iconColor,
                                       )
-                                    : NIcon(
+                                    : Icon(
                                         key: const Key('tick_switch'),
                                         Broken.tick_circle,
                                         size: iconSize,
@@ -361,26 +330,27 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
                             },
                           ),
                           const SizedBox(height: 12.0),
-                          NamidaText(
-                            '${lang.fetching}...',
-                            style: NText.large,
+                          Text(
+                            '${lang.FETCHING}...',
+                            style: context.textTheme.displayLarge,
                           ),
                           const SizedBox(height: 8.0),
                           Obx(
                             (context) {
                               final totalC = totalCount.valueR;
-                              return NamidaText(
+                              return Text(
                                 '${currentCount.valueR.formatDecimal()}/${totalC == null ? '?' : totalC.formatDecimal()}',
-                                style: NText.large,
+                                style: context.textTheme.displayLarge,
                               );
                             },
                           ),
                         ],
                       ),
-                    );
-                  },
-                )
-                .whenComplete(onSheetClose);
+                    ),
+                  ),
+                );
+              },
+            );
           }
         },
       );
@@ -388,7 +358,7 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
 
     onStart?.call();
 
-    final fetchRes = await fetchAllRes.result;
+    await fetchAllRes.result;
 
     onEnd?.call();
 
@@ -404,7 +374,7 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
       },
     );
 
-    return fetchRes;
+    return true;
   }
 
   Future<List<YoutubeID>> fetchAllPlaylistAsYTIDs({
@@ -412,18 +382,8 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
     required YoutiPiePlaylistResultBase playlistToFetch,
   }) async {
     final playlist = this;
-    final fetchRes = await playlist.fetchAllPlaylistStreams(showProgressSheet: showProgressSheet, playlist: playlistToFetch, executeDetails: ExecuteDetails.kForceRequest);
-
-    switch (fetchRes) {
-      case YoutiPieFetchAllResType.success || YoutiPieFetchAllResType.alreadyDone:
-        break;
-      case YoutiPieFetchAllResType.fail || YoutiPieFetchAllResType.inProgress:
-        snackyy(title: lang.error, message: '${lang.errorFetchingVideoList}: $fetchRes');
-        break; // still show the page
-      case YoutiPieFetchAllResType.alreadyCanceled:
-        return [];
-    }
-
+    final didFetch = await playlist.fetchAllPlaylistStreams(showProgressSheet: showProgressSheet, playlist: playlistToFetch, executeDetails: ExecuteDetails.forceRequest());
+    if (!didFetch) snackyy(title: lang.ERROR, message: 'error fetching playlist videos');
     final plId = PlaylistID(id: this.id);
     return playlistToFetch.items
         .map(
@@ -438,28 +398,24 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
   Future<void> showPlaylistDownloadSheet({
     required bool showProgressSheet,
     required YoutiPiePlaylistResultBase playlistToFetch,
-    bool cacheOnly = false,
   }) async {
     final videoIDs = await fetchAllPlaylistAsYTIDs(showProgressSheet: showProgressSheet, playlistToFetch: playlistToFetch);
     if (videoIDs.isEmpty) return;
 
     final playlist = this;
     final infoLookup = <String, StreamInfoItem>{};
-    for (var e in playlistToFetch.items) {
-      infoLookup[e.id] = e;
-    }
+    playlistToFetch.items.loop((e) => infoLookup[e.id] = e);
 
     YTPlaylistDownloadPage(
       ids: videoIDs.toList(),
       playlistName: playlist.title,
       infoLookup: infoLookup,
       playlistInfo: this,
-      cacheOnly: cacheOnly,
     ).navigate();
   }
 
-  FutureOr<List<NamidaPopupItem>> getPopupMenuItems({
-    required QueueSourceYoutubeID queueSource,
+  List<NamidaPopupItem> getPopupMenuItems({
+    required BuildContext context,
     required bool showProgressSheet,
     required YoutiPiePlaylistResultBase playlistToFetch,
     required PlaylistInfoItemUser? userPlaylist,
@@ -468,8 +424,7 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
     bool displayPlay = true,
     bool displayOpenPlaylist = false,
     bool isInFullScreen = false,
-    List<NamidaPopupItem>? moreMenuChildren,
-  }) async {
+  }) {
     final playlist = this;
     final videosCount = playlist.videosCount;
     String? countText;
@@ -480,7 +435,7 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
     }
     countText ??= '?';
 
-    final playAfterVid = await YTUtils.getPlayerAfterVideo();
+    final playAfterVid = YTUtils.getPlayerAfterVideo();
 
     Future<List<YoutubeID>> fetchAllIDs() async => await fetchAllPlaylistAsYTIDs(showProgressSheet: showProgressSheet, playlistToFetch: playlistToFetch);
 
@@ -494,29 +449,12 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
     playlistNameToAddAs += suffix;
 
     final isInYTOnlineLibrary = playlistToFetch is YoutiPiePlaylistResult ? playlistToFetch.info.isInLibrary.value : null;
-    final activeAccount = YoutubeAccountController.current.activeAccountChannel.value;
     return [
       if (playlistToFetch is YoutiPiePlaylistResult && isInYTOnlineLibrary != null)
         NamidaPopupItem(
           icon: Broken.archive,
-          title: isInYTOnlineLibrary ? lang.removeFromLibrary : lang.saveToLibrary,
-          subtitle: activeAccount?.title ?? activeAccount?.handler ?? '',
-          trailing: activeAccount != null
-              ? YoutubeThumbnail(
-                  type: ThumbnailType.channel,
-                  key: ValueKey(activeAccount),
-                  width: 20.0,
-                  height: 20.0,
-                  forceSquared: false,
-                  isImportantInCache: true,
-                  blur: 0.0,
-                  customUrl: activeAccount.thumbnails.pick()?.url,
-                  isCircle: true,
-                )
-              : const Icon(
-                  Broken.global,
-                  size: 14.0,
-                ),
+          title: isInYTOnlineLibrary ? lang.REMOVE_FROM_LIBRARY : lang.SAVE_TO_LIBRARY,
+          trailing: const Icon(Broken.global, size: 14.0),
           onTap: () async {
             bool? didSuccess;
             if (isInYTOnlineLibrary) {
@@ -529,27 +467,22 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
               );
             }
             if (didSuccess == true) {
-              snackyy(title: lang.succeeded, message: (isInYTOnlineLibrary ? lang.removed : lang.added).capitalizeFirst(), borderColor: Colors.green.withOpacityExt(0.5));
+              snackyy(title: lang.SUCCEEDED, message: (isInYTOnlineLibrary ? lang.REMOVED : lang.ADDED).capitalizeFirst(), borderColor: Colors.green.withValues(alpha: 0.5));
             } else {
-              snackyy(title: lang.error, message: lang.failed, isError: true);
+              snackyy(title: lang.ERROR, message: lang.FAILED, isError: true);
             }
           },
         ),
       if (playlistNameToAddAs != '')
         NamidaPopupItem(
           icon: Broken.add_square,
-          title: lang.importPlaylist,
+          title: lang.ADD_AS_A_NEW_PLAYLIST,
           subtitle: playlistNameToAddAs,
           onTap: () async {
-            final fetchRes = await playlist.fetchAllPlaylistStreams(showProgressSheet: showProgressSheet, playlist: playlistToFetch);
-            switch (fetchRes) {
-              case YoutiPieFetchAllResType.success || YoutiPieFetchAllResType.alreadyDone:
-                break;
-              case YoutiPieFetchAllResType.fail || YoutiPieFetchAllResType.inProgress:
-                snackyy(title: lang.error, message: '${lang.errorFetchingVideoList}: $fetchRes');
-                return;
-              case YoutiPieFetchAllResType.alreadyCanceled:
-                return;
+            final didFetch = await playlist.fetchAllPlaylistStreams(showProgressSheet: showProgressSheet, playlist: playlistToFetch);
+            if (!didFetch) {
+              snackyy(title: lang.ERROR, message: 'error fetching playlist videos');
+              return;
             }
             YoutubePlaylistController.inst.addNewPlaylist(
               playlistNameToAddAs,
@@ -559,26 +492,21 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
         ),
       NamidaPopupItem(
         icon: Broken.music_playlist,
-        title: lang.addToPlaylist,
+        title: lang.ADD_TO_PLAYLIST,
         onTap: () async {
-          final fetchRes = await playlist.fetchAllPlaylistStreams(showProgressSheet: showProgressSheet, playlist: playlistToFetch);
-          switch (fetchRes) {
-            case YoutiPieFetchAllResType.success || YoutiPieFetchAllResType.alreadyDone:
-              break;
-            case YoutiPieFetchAllResType.fail || YoutiPieFetchAllResType.inProgress:
-              snackyy(title: lang.error, message: '${lang.errorFetchingVideoList}: $fetchRes');
-              return;
-            case YoutiPieFetchAllResType.alreadyCanceled:
-              return;
+          final didFetch = await playlist.fetchAllPlaylistStreams(showProgressSheet: showProgressSheet, playlist: playlistToFetch);
+          if (!didFetch) {
+            snackyy(title: lang.ERROR, message: 'error fetching playlist videos');
+            return;
           }
 
           final ids = <String>[];
           final info = <String, String?>{};
-          for (var e in playlistToFetch.items) {
+          playlistToFetch.items.loop((e) {
             final id = e.id;
             ids.add(id);
             info[id] = e.title;
-          }
+          });
 
           showAddToPlaylistSheet(
             ids: ids,
@@ -588,17 +516,17 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
       ),
       if (userPlaylist != null &&
           playlistToFetch is YoutiPiePlaylistResult &&
-          YTPlaylistIdUtils.isUserCreated(playlistToFetch.info.id) && // excludes mixes, uploads, albums & defaults (WL & LL)
-          // playlistToFetch.info.uploader?.id == YoutubeAccountController.current.activeAccountChannel.value?.id && // can be different if account is a sub profile
-          playlistToFetch.info.uploader?.handler == YoutubeAccountController.current.activeAccountChannel.value?.handler)
+          (playlistToFetch.info.id.length == 34 || playlistToFetch.info.id.length == 36) && // exludes mixes & defaults (WL & LL)
+          playlistToFetch.info.uploader?.id == YoutubeAccountController.current.activeAccountChannel.value?.id)
         NamidaPopupItem(
           icon: Broken.edit_2,
-          title: lang.edit,
+          title: lang.EDIT,
           onTap: () async {
             YtUtilsPlaylist().promptEditPlaylist(
+              context: context,
               playlist: playlistToFetch,
               userPlaylist: userPlaylist,
-              onButtonConfirm: (playlistTitle, description, privacy, newVideosAtTop) async {
+              onButtonConfirm: (playlistTitle, description, privacy) async {
                 final didEdit = await YoutubeInfoController.userplaylist.editPlaylist(
                   mainList: YtUtilsPlaylist.activeUserPlaylistsList,
                   playlists: YtUtilsPlaylist.activePlaylists,
@@ -606,7 +534,6 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
                   title: playlistTitle,
                   description: description,
                   privacy: privacy,
-                  newVideosAtTop: newVideosAtTop,
                 );
                 return didEdit == true;
               },
@@ -615,16 +542,16 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
         ),
       NamidaPopupItem(
         icon: Broken.share,
-        title: lang.share,
+        title: lang.SHARE,
         onTap: () {
           final url = this.buildUrl();
-          NamidaUtils.shareUri(url);
+          Share.share(url);
         },
       ),
       if (displayDownloadItem)
         NamidaPopupItem(
           icon: Broken.import,
-          title: lang.download,
+          title: lang.DOWNLOAD,
           onTap: () {
             if (isInFullScreen) NamidaNavigator.inst.exitFullScreen();
             showPlaylistDownloadSheet(
@@ -636,7 +563,7 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
       if (displayOpenPlaylist)
         NamidaPopupItem(
           icon: Broken.export_2,
-          title: lang.open,
+          title: lang.OPEN,
           onTap: () {
             if (isInFullScreen) NamidaNavigator.inst.exitFullScreen();
             YTHostedPlaylistSubpage(
@@ -648,26 +575,26 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
       if (displayPlay)
         NamidaPopupItem(
           icon: Broken.play,
-          title: "${lang.play} ($countText)",
+          title: "${lang.PLAY} ($countText)",
           onTap: () async {
             final videos = await fetchAllIDs();
             if (videos.isEmpty) return;
-            Player.inst.playOrPause(0, videos, queueSource);
+            Player.inst.playOrPause(0, videos, QueueSource.others);
           },
         ),
       if (displayShuffle)
         NamidaPopupItem(
           icon: Broken.shuffle,
-          title: "${lang.shuffle} ($countText)",
+          title: "${lang.SHUFFLE} ($countText)",
           onTap: () async {
             final videos = await fetchAllIDs();
             if (videos.isEmpty) return;
-            Player.inst.playOrPause(0, videos, queueSource, shuffle: true);
+            Player.inst.playOrPause(0, videos, QueueSource.others, shuffle: true);
           },
         ),
       NamidaPopupItem(
         icon: Broken.next,
-        title: "${lang.playNext} ($countText)",
+        title: "${lang.PLAY_NEXT} ($countText)",
         onTap: () async {
           final videos = await fetchAllIDs();
           if (videos.isEmpty) return;
@@ -677,7 +604,7 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
       if (playAfterVid != null)
         NamidaPopupItem(
           icon: Broken.hierarchy_square,
-          title: '${lang.playAfter}: ${playAfterVid.diff.displayVideoKeyword}',
+          title: '${lang.PLAY_AFTER}: ${playAfterVid.diff.displayVideoKeyword}',
           subtitle: playAfterVid.name,
           oneLinedSub: true,
           onTap: () async {
@@ -688,58 +615,33 @@ extension PlaylistBasicInfoExt on PlaylistBasicInfo {
         ),
       NamidaPopupItem(
         icon: Broken.play_cricle,
-        title: "${lang.playLast} ($countText)",
+        title: "${lang.PLAY_LAST} ($countText)",
         onTap: () async {
           final videos = await fetchAllIDs();
           if (videos.isEmpty) return;
           Player.inst.addToQueue(videos, insertNext: false);
         },
       ),
-      NamidaPopupItem(
-        icon: Broken.document_download,
-        title: lang.cache,
-        onTap: () {
-          if (isInFullScreen) NamidaNavigator.inst.exitFullScreen();
-          showPlaylistDownloadSheet(
-            showProgressSheet: showProgressSheet,
-            playlistToFetch: playlistToFetch,
-            cacheOnly: true,
-          );
-        },
-      ),
-      ...?moreMenuChildren,
     ];
   }
 }
 
-class _PlaylistSettingsMenuButton extends StatelessWidget {
-  final Rxn<bool> newVideosAtTopRx;
-
-  const _PlaylistSettingsMenuButton({
-    required this.newVideosAtTopRx,
-  });
+class _DisposableWidget extends StatefulWidget {
+  final Widget child;
+  final void Function() onDispose;
+  const _DisposableWidget({required this.child, required this.onDispose});
 
   @override
-  Widget build(BuildContext context) {
-    return NamidaPopupWrapper(
-      childrenDefault: () {
-        final newVideosAtTop = newVideosAtTopRx.value == true;
-        return [
-          NamidaPopupItem(
-            icon: Broken.arrow_square_up,
-            title: lang.newVideosAtTop,
-            selected: newVideosAtTop,
-            onTap: () => newVideosAtTopRx.value = !newVideosAtTop,
-          ),
-        ];
-      },
-      child: const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0),
-        child: Icon(
-          Broken.setting_3,
-          size: 20.0,
-        ),
-      ),
-    );
+  State<_DisposableWidget> createState() => __DisposableWidgetState();
+}
+
+class __DisposableWidgetState extends State<_DisposableWidget> {
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

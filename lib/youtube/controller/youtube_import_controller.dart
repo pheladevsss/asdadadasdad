@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:playlist_manager/module/playlist_id.dart';
 import 'package:playlist_manager/playlist_manager.dart';
 
 import 'package:namida/class/video.dart';
-import 'package:namida/core/enums.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/functions.dart';
 import 'package:namida/core/utils.dart';
@@ -16,13 +16,8 @@ import 'package:namida/youtube/controller/youtube_subscriptions_controller.dart'
 enum _YTPlaylistVisibility { public, unlisted, private, unknown }
 
 class _YTPlaylistEntry {
-  static const _kLikesPlaylistID = 'LL';
-  static const _kLikesPlaylistName = 'Liked videos';
-
   final String name;
   final _YTPlaylistDetails? details;
-
-  bool get isLikes => details?.playlistID == _kLikesPlaylistID || name == _kLikesPlaylistName;
 
   const _YTPlaylistEntry({
     required this.name,
@@ -97,9 +92,6 @@ class YoutubePlaylistImportDetails {
   final int totalCount;
   final int countAfterMerging;
   final List<String> playlistsNames;
-
-  /// the takeout likes playlist, kept out of the playlists by [YoutubeImportController.scanPlaylistsDirectories].
-  final List<({String id, int? dateAddedMS})> likedVideos;
   final List<(_YTPlaylistEntry, List<_VideoEntry>)> _data;
 
   const YoutubePlaylistImportDetails._(
@@ -107,7 +99,6 @@ class YoutubePlaylistImportDetails {
     required this.totalCount,
     required this.countAfterMerging,
     required this.playlistsNames,
-    required this.likedVideos,
   });
 }
 
@@ -121,7 +112,8 @@ class YoutubeImportController {
   Future<YoutubePlaylistImportDetails?> importPlaylists(String directoryPath) async {
     isImportingPlaylists.value = true;
     final resDetails = await _scanAllPlaylistTakeoutDirectoriesCompute.thready(directoryPath);
-    if (resDetails._data.isEmpty) {
+    final res = resDetails._data;
+    if (res.isEmpty) {
       isImportingPlaylists.value = false;
       return resDetails;
     }
@@ -136,70 +128,49 @@ class YoutubeImportController {
       return null;
     }
 
-    await addPlaylists(resDetails, actionIfPlaylistsExist);
-    isImportingPlaylists.value = false;
-    return resDetails;
-  }
-
-  /// scans takeout `playlists` directories, the likes playlist goes to [YoutubePlaylistImportDetails.likedVideos].
-  static Future<YoutubePlaylistImportDetails> scanPlaylistsDirectories(Iterable<String> playlistsDirectories) {
-    final params = (directories: playlistsDirectories.toFixedList(), separateLikes: true);
-    return _scanPlaylistsDirectoriesCompute.thready(params);
-  }
-
-  static bool isTakeoutPlaylistsDirectory(String dirPath) {
-    return dirPath.splitLast(Platform.pathSeparator) == 'playlists';
-  }
-
-  /// returns the count of playlists that didn't exist before.
-  Future<int> addPlaylists(YoutubePlaylistImportDetails details, PlaylistAddDuplicateAction actionIfPlaylistsExist) async {
-    final res = details._data;
-    if (res.isEmpty) return 0;
-
-    final existingPlaylists = YoutubePlaylistController.inst.playlistsMap.value;
-    final newPlaylistsCount = res.where((e) => !existingPlaylists.containsKey(e.$1.name)).length;
-
     final completer = Completer<void>();
     res.loopAdv((playlist, index) {
       final details = playlist.$1.details;
+      final plID = details != null ? PlaylistID(id: details.playlistID) : null;
       final newTracks = <String>[];
       final newTracksDates = <String, int?>{};
-      for (var e in playlist.$2) {
+      playlist.$2.loop((e) {
         newTracks.add(e.id);
         newTracksDates[e.id] = e.dateAdded?.millisecondsSinceEpoch;
-      }
+      });
       YoutubePlaylistController.inst
           .addNewPlaylistRaw(
-            playlist.$1.name,
-            creationDate: details?.timeCreated?.millisecondsSinceEpoch,
-            modifiedDate: details?.timeUpdated?.millisecondsSinceEpoch,
-            comment: details?.description ?? '',
-            tracks: newTracks,
-            convertItem: (id, dateAddedFallback, playlistID) => YoutubeID(
-              id: id,
-              source: TrackSource.youtube,
-              watchNull: YTWatch(
-                dateMSNull: newTracksDates[id] ?? dateAddedFallback,
-                isYTMusic: false,
-              ),
-              playlistID: playlistID,
-            ),
-            actionIfAlreadyExists: () => actionIfPlaylistsExist,
-          )
+        playlist.$1.name,
+        creationDate: details?.timeCreated?.millisecondsSinceEpoch,
+        modifiedDate: details?.timeUpdated?.millisecondsSinceEpoch,
+        playlistID: plID,
+        comment: details?.description ?? '',
+        tracks: newTracks,
+        convertItem: (id, dateAddedFallback, playlistID) => YoutubeID(
+          id: id,
+          watchNull: YTWatch(
+            dateMSNull: newTracksDates[id] ?? dateAddedFallback,
+            isYTMusic: false,
+          ),
+          playlistID: playlistID,
+        ),
+        actionIfAlreadyExists: () => actionIfPlaylistsExist,
+      )
           .then((value) {
-            if (index == res.length - 1) completer.complete();
-          });
+        if (index == res.length - 1) completer.complete();
+      });
     });
 
     await completer.future;
     YoutubePlaylistController.inst.playlistsMap.refresh();
-    return newPlaylistsCount;
+    isImportingPlaylists.value = false;
+    return resDetails;
   }
 
   Future<int> importSubscriptions(String subscriptionsFilePath) async {
     isImportingSubscriptions.value = true;
     final res = await _parseSubscriptions.thready(subscriptionsFilePath);
-    for (var e in res) {
+    res.loop((e) {
       final valInMap = YoutubeSubscriptionsController.inst.availableChannels.value[e.id];
       YoutubeSubscriptionsController.inst.setChannel(
         e.id,
@@ -207,11 +178,10 @@ class YoutubeImportController {
           title: valInMap != null && valInMap.title == '' ? e.title : valInMap?.title ?? e.title,
           channelID: e.id,
           subscribed: true,
-          groups: valInMap?.groups ?? const [],
           lastFetched: valInMap?.lastFetched,
         ),
       );
-    }
+    });
     YoutubeSubscriptionsController.inst.sortByLastFetched();
     await YoutubeSubscriptionsController.inst.saveFile();
     isImportingSubscriptions.value = false;
@@ -235,12 +205,12 @@ class YoutubeImportController {
 
     List<_VideoEntry> getVideos(List<String> lines) {
       final videos = <_VideoEntry>[];
-      for (var e in lines) {
+      lines.loop((e) {
         try {
           final parts = e.split(','); // id, dateAdded
           if (parts.length >= 2) videos.add(_VideoEntry(id: parts[0], dateAdded: parseDate(parts[1]))); // should be only 2, but maybe more stuff will be appended in future
         } catch (_) {}
-      }
+      });
       return videos;
     }
 
@@ -286,15 +256,15 @@ class YoutubeImportController {
         final plLines = plMetaFile.readAsLinesSync();
         final header = plLines.removeAt(0);
         final headerParts = header.split(',');
-        for (var line in plLines) {
+        plLines.loop((line) {
           final splitted = line.split(',');
           final details = getPlaylistDetailsNew(headerParts, splitted);
           playlistsMetadata[details.name] = details;
-        }
+        });
       } catch (_) {}
     }
 
-    for (var e in files) {
+    files.loop((e) {
       if (e is File) {
         try {
           String playlistName = e.path.getFilenameWOExt;
@@ -320,7 +290,7 @@ class YoutubeImportController {
           }
         } catch (_) {}
       }
-    }
+    });
     return playlists;
   }
 
@@ -331,12 +301,12 @@ class YoutubeImportController {
       final header = lines.removeAt(0);
       final list = <({String id, String title})>[];
       if (header.split(',').length < 3) return list;
-      for (var e in lines) {
+      lines.loop((e) {
         try {
           final parts = e.split(','); // id, url, name
           if (parts.length >= 3) list.add((id: parts[0], title: parts[2])); // should be only 3, but maybe more stuff will be appended in future
         } catch (_) {}
-      }
+      });
       return list;
     } catch (e) {
       return [];
@@ -344,51 +314,48 @@ class YoutubeImportController {
   }
 
   static YoutubePlaylistImportDetails _scanAllPlaylistTakeoutDirectoriesCompute(String mainDir) {
-    final playlistsDirectories = <String>[];
-    if (isTakeoutPlaylistsDirectory(mainDir)) {
-      playlistsDirectories.add(mainDir);
-    } else {
-      final files = Directory(mainDir).listSync(recursive: true);
-      for (var plsdir in files) {
-        final plsDirPath = plsdir.path;
-        if (plsdir is Directory && isTakeoutPlaylistsDirectory(plsDirPath)) {
-          playlistsDirectories.add(plsDirPath);
-        }
-      }
-    }
-    return _scanPlaylistsDirectoriesCompute((directories: playlistsDirectories, separateLikes: false));
-  }
-
-  static YoutubePlaylistImportDetails _scanPlaylistsDirectoriesCompute(({List<String> directories, bool separateLikes}) params) {
     final playlistsMap = <String, List<List<_VideoEntry>>>{};
     final playlistsDetailsMap = <String, _YTPlaylistDetails?>{};
 
-    for (final plsdirPath in params.directories) {
-      final details = _parsePlaylistsFiles(plsdirPath);
-      for (var pl in details) {
-        final playlistName = pl.$1.name;
-        final existingDetails = playlistsDetailsMap[playlistName];
-        final newDetails = pl.$1.details;
-        final finalDetails = existingDetails != null && newDetails != null ? _YTPlaylistDetails.merge(newDetails, existingDetails) : newDetails ?? existingDetails;
-        playlistsDetailsMap[playlistName] = finalDetails;
-        playlistsMap[playlistName] ??= [];
-        playlistsMap[playlistName]!.add(pl.$2);
-      }
+    bool isPlaylistDirectory(String dirPath) {
+      return dirPath.splitLast(Platform.pathSeparator) == 'playlists';
     }
 
-    final likedVideos = <({String id, int? dateAddedMS})>[];
+    void onDirMatch(String plsdirPath) {
+      final details = _parsePlaylistsFiles(plsdirPath);
+      details.loop(
+        (pl) {
+          final playlistName = pl.$1.name;
+          final existingDetails = playlistsDetailsMap[playlistName];
+          final newDetails = pl.$1.details;
+          final finalDetails = existingDetails != null && newDetails != null ? _YTPlaylistDetails.merge(newDetails, existingDetails) : newDetails ?? existingDetails;
+          playlistsDetailsMap[playlistName] = finalDetails;
+          playlistsMap[playlistName] ??= [];
+          playlistsMap[playlistName]!.add(pl.$2);
+        },
+      );
+    }
+
+    if (isPlaylistDirectory(mainDir)) {
+      onDirMatch(mainDir);
+    } else {
+      Directory(mainDir).listSync(recursive: true).loop(
+        (plsdir) {
+          final plsDirPath = plsdir.path;
+          if (plsdir is Directory && isPlaylistDirectory(plsDirPath)) {
+            onDirMatch(plsDirPath);
+          }
+        },
+      );
+    }
+
     final playlistsListMerged = <(_YTPlaylistEntry, List<_VideoEntry>)>[];
     for (final entries in playlistsMap.entries) {
       final mainList = <_VideoEntry>[];
-      entries.value.forEach(mainList.addAll);
+      entries.value.loop(mainList.addAll);
       mainList.removeDuplicates((element) => '${element.id}${element.dateAdded}');
       mainList.sortBy((e) => e.dateAdded ?? DateTime(0));
-      final playlist = _YTPlaylistEntry(name: entries.key, details: playlistsDetailsMap[entries.key]);
-      if (params.separateLikes && playlist.isLikes) {
-        likedVideos.addAll(mainList.map((e) => (id: e.id, dateAddedMS: e.dateAdded?.millisecondsSinceEpoch)));
-        continue;
-      }
-      playlistsListMerged.add((playlist, mainList));
+      playlistsListMerged.add((_YTPlaylistEntry(name: entries.key, details: playlistsDetailsMap[entries.key]), mainList));
     }
 
     int totalCount = playlistsMap.values.fold(0, (previousValue, element) => previousValue + element.length);
@@ -400,7 +367,6 @@ class YoutubeImportController {
       totalCount: totalCount,
       countAfterMerging: countAfterMerging,
       playlistsNames: playlistsNames,
-      likedVideos: likedVideos,
     );
     return details;
   }

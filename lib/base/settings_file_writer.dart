@@ -3,22 +3,29 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:namida/core/constants.dart';
 import 'package:namida/core/extensions.dart';
 
 mixin SettingsFileWriter {
   String get filePath;
-  Map<String, dynamic> buildJson();
-  Future<void> prepareSettingsFile();
-  Map<String, dynamic>? syncDelta(int sinceMS);
-  /// returns how many keys got applied.
-  int applySyncDelta(Map delta);
+  Object get jsonToWrite;
   Duration get delay => const Duration(seconds: 2);
 
-  @visibleForTesting
-  Map<String, dynamic> debugFullJson();
+  void applyKuruSettings();
 
   @protected
-  Future<dynamic> prepareSettingsFile_() => File(filePath).readAsJson();
+  dynamic prepareSettingsFile_() {
+    final file = File(filePath);
+    if (!file.existsSync()) {
+      if (isKuru) applyKuruSettings();
+      return null;
+    }
+    try {
+      return file.readAsJsonSync();
+    } catch (e) {
+      printy(e, isError: true);
+    }
+  }
 
   @protected
   Future<void> writeToStorage() async {
@@ -37,28 +44,21 @@ mixin SettingsFileWriter {
 
   Future<void> _writeToStorageRaw() async {
     final path = filePath;
-    final writtenFile = await File(path).writeAsJsonAtomic(buildJson());
-    if (writtenFile == null) {
-      printy("Setting file write failed: ${path.getFilenameWOExt}", isError: true);
-    } else {
+    try {
+      await File(path).writeAsJson(jsonToWrite);
       printy("Setting file write: $path");
+    } catch (e) {
+      printy("Setting file write failed: ${path.getFilenameWOExt} => $e", isError: true);
     }
   }
 
   Timer? _writeTimer;
   bool _canWriteSettings = true;
 
-  static const kRedactedValue = '<redacted>';
-
-  Set<String> get sensitiveKeys => const {};
-
-  Map<String, dynamic> redactedJson();
-
   @protected
-  Map<String, dynamic> redactSensitive_(Map<String, dynamic> json) {
-    for (final key in sensitiveKeys) {
-      if (json.containsKey(key)) json[key] = kRedactedValue;
-    }
-    return json;
+  Map<K, V>? getEnumMap_<K extends Enum, V extends Enum>(dynamic jsonMap, List<K> enumKeys, K defaultKey, List<V> enumValues, V defaultValue) {
+    return ((jsonMap as Map?)?.map(
+      (key, value) => MapEntry(enumKeys.getEnum(key) ?? defaultKey, enumValues.getEnum(value) ?? defaultValue),
+    ));
   }
 }

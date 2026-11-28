@@ -1,105 +1,205 @@
 part of 'settings_controller.dart';
 
-class _YoutubeSettings extends _SettingsKeysWriter {
+class _YoutubeSettings with SettingsFileWriter {
   _YoutubeSettings._internal();
-
-  int get kMaxDaysForPageCacheDuration => kDefaultMaxDaysForPageCacheDuration;
-  int get kMinutesInMaxDaysForPageCache => kDefaultMinutesInMaxDaysForPageCache;
-
-  static const int kDefaultMaxDaysForPageCacheDuration = 90;
-  static const int kDefaultMinutesInMaxDaysForPageCache = kDefaultMaxDaysForPageCacheDuration * (24 * 60);
 
   String get defaultFilenameBuilder => _defaultFilenameBuilder;
 
   static const _defaultFilenameBuilder = '[%(playlist_autonumber)s] %(video_title)s [(%(channel)s)].%(ext)s';
 
-  static const _kKuruHiddenShorts = {
-    YTVisibleShortPlaces.history: false,
-    YTVisibleShortPlaces.homeFeed: false,
-    YTVisibleShortPlaces.relatedVideos: false,
-    YTVisibleShortPlaces.search: false,
-  };
+  final ytVisibleShorts = <YTVisibleShortPlaces, bool>{}.obs;
+  final ytVisibleMixes = <YTVisibleMixesPlaces, bool>{}.obs;
+  final showChannelWatermarkFullscreen = true.obs;
+  final showVideoEndcards = true.obs;
+  final autoStartRadio = false.obs;
+  final personalizedRelatedVideos = true.obs;
 
-  late final ytVisibleShorts = _keyMap<YTVisibleShortPlaces, bool>('ytVisibleShorts', isKuru ? _kKuruHiddenShorts : const {}, key: YTVisibleShortPlaces.values.asCodec());
-  late final ytVisibleMixes = _keyMap<YTVisibleMixesPlaces, bool>('ytVisibleMixes', const {}, key: YTVisibleMixesPlaces.values.asCodec());
-
-  late final ytHomePageItems = _keyEnumList(
-    'ytHomePageItems',
-    const [HomePageItems.mixes, HomePageItems.recentListens, HomePageItems.topRecentListens, HomePageItems.lostMemories, HomePageItems.pinned],
-    HomePageItems.values,
-    item: const _EnumCodec(HomePageItems.values, fromName: HomePageItems.fromName),
-  );
-  late final showChannelWatermarkFullscreen = _key('showChannelWatermarkFullscreen', true);
-  late final showVideoEndcards = _key('showVideoEndcards', true);
-  late final autoStartRadio = _key('autoStartRadio', false);
-  late final personalizedRelatedVideos = _key('personalizedRelatedVideos', isKuru ? false : true);
-  late final personalizedMixPlaylists = _key('personalizedMixPlaylists', isKuru ? false : true);
-  late final preferMixRelatedVideos = _key('preferMixRelatedVideos', isKuru ? true : false);
-  late final searchCleanup = _key('searchCleanup', true);
-  late final showLikeStatusOnCards = _key('showLikeStatusOnCards', false);
-  late final useNewNotificationExtractor = _key('useNewNotificationExtractor_v2', true);
-  late final preferLikeButtonOverFavourite = _key('preferLikeButtonOverFavourite', true);
-
-  late final ytDownloadLocation = _key('ytDownloadLocation', AppDirs.YOUTUBE_DOWNLOADS_DEFAULT, sync: false);
-  late final ytMiniplayerDimAfterSeconds = _key('ytMiniplayerDimAfterSeconds', isKuru ? 0 : 15);
-  late final ytMiniplayerDimOpacity = _key('ytMiniplayerDimOpacity', isKuru ? 0.6 : 0.5);
-  late final youtubeStyleMiniplayer = _key('youtubeStyleMiniplayer', true);
-  late final preferNewComments = _key('preferNewComments', false);
-  late final autoExtractVideoTagsFromInfo = _key('autoExtractVideoTagsFromInfo', true);
-  late final fallbackExtractInfoDescription = _key('fallbackExtractInfoDescription', isKuru ? false : true);
-  late final isAudioOnlyMode = _key('isAudioOnlyMode', false, sync: false);
-  late final dataSaverMode = _keyEnum('dataSaverMode', isKuru ? DataSaverMode.medium : DataSaverMode.off, DataSaverMode.values, sync: false);
-  late final dataSaverModeMobile = _keyEnum('dataSaverModeMobile', DataSaverMode.medium, DataSaverMode.values, sync: false);
-  late final rememberAudioOnly = _key('rememberAudioOnly', isKuru ? true : false);
-  late final topComments = _key('topComments', true);
-  late final enableStreamSegments = _key('enableStreamSegments', true);
-  late final splitDownloadsByChapters = _key('splitDownloadsByChapters', false);
-  late final enableHeatMap = _key('enableHeatMap', true);
-  late final onYoutubeLinkOpen = _keyEnum('onYoutubeLinkOpen', OnYoutubeLinkOpenAction.alwaysAsk, OnYoutubeLinkOpenAction.values);
-  late final tapToSeek = _keyEnum('tapToSeek', YTSeekActionMode.expandedMiniplayer, YTSeekActionMode.values);
-  late final dragToSeek = _keyEnum('dragToSeek', YTSeekActionMode.all, YTSeekActionMode.values);
-  late final horizontalDrag = _keyEnum('horizontalDrag', YTHorizontalDragMode.fullscreen, YTHorizontalDragMode.values);
-  late final downloadFilenameBuilder = _key('downloadFilenameBuilder', _defaultFilenameBuilder);
-  late final downloadParallelCount = _key('downloadParallelCount_v2', 4, sync: false);
-  late final downloadThreadsCount = _key('downloadThreadsCount', 3, sync: false);
-  late final initialDefaultMetadataTags = _keyMap<String, String>('initialDefaultMetadataTags', const {});
+  final ytDownloadLocation = AppDirs.YOUTUBE_DOWNLOADS_DEFAULT.obs;
+  final ytMiniplayerDimAfterSeconds = 15.obs;
+  final ytMiniplayerDimOpacity = 0.5.obs;
+  final youtubeStyleMiniplayer = true.obs;
+  final preferNewComments = false.obs;
+  final autoExtractVideoTagsFromInfo = true.obs;
+  final fallbackExtractInfoDescription = true.obs;
+  final isAudioOnlyMode = false.obs;
+  final rememberAudioOnly = false.obs;
+  final topComments = true.obs;
+  final onYoutubeLinkOpen = OnYoutubeLinkOpenAction.alwaysAsk.obs;
+  final tapToSeek = YTSeekActionMode.expandedMiniplayer.obs;
+  final dragToSeek = YTSeekActionMode.all.obs;
+  final downloadFilenameBuilder = _defaultFilenameBuilder.obs;
+  final initialDefaultMetadataTags = <String, String>{};
 
   // -- currently used for windows
-  late final downloadNotifications = _keyEnum('downloadNotifications', DownloadNotifications.showFailedOnly, DownloadNotifications.values);
+  final downloadNotifications = DownloadNotifications.showFailedOnly.obs;
 
-  late final markVideoWatched = _key('markVideoWatched', true);
-  late final linkLikeButtonWithFavourites = _key('linkLikeButtonWithFavourites', true);
-  late final innertubeClient = _key<InnertubeClients?>('innertubeClient_v2', null, codec: InnertubeClients.values.asCodec());
-  late final whiteVideoBGInLightMode = _key('whiteVideoBGInLightMode', isKuru ? true : false);
-  late final enableDimInLightMode = _key('enableDimInLightMode', isKuru ? false : true);
-  late final allowExperimentalCodecs = _key('allowExperimentalCodecs', false);
-  late final preferOpusFormat = _key('preferOpusFormat', false);
-  late final enableGifThumbnails = _key('enableGifThumbnails', false);
-  late final musicChartsCountry = _key('musicChartsCountry', 'ZZ');
-  late final maxPageCacheDurationMin = _key('maxPageCacheDurationMin_v2', kDefaultMinutesInMaxDaysForPageCache, sync: false);
+  bool markVideoWatched = true;
+  InnertubeClients? innertubeClient;
+  bool whiteVideoBGInLightMode = false;
+  bool enableDimInLightMode = true;
+  bool allowExperimentalCodecs = false;
 
-  late final sponsorBlockSettings = _keyObject('sponsorBlockSettings', SponsorBlockSettings(), SponsorBlockSettings.fromJson, (v) => v.toJson());
-  late final ryd = _keyObject('ryd', ReturnYoutubeDislikeSettings(), ReturnYoutubeDislikeSettings.fromJson, (v) => v.toJson());
+  void save({
+    bool? showChannelWatermarkFullscreen,
+    bool? showVideoEndcards,
+    bool? autoStartRadio,
+    bool? personalizedRelatedVideos,
+    String? ytDownloadLocation,
+    int? ytMiniplayerDimAfterSeconds,
+    double? ytMiniplayerDimOpacity,
+    bool? youtubeStyleMiniplayer,
+    bool? preferNewComments,
+    bool? isAudioOnlyMode,
+    bool? rememberAudioOnly,
+    bool? topComments,
+    bool? autoExtractVideoTagsFromInfo,
+    bool? fallbackExtractInfoDescription,
+    OnYoutubeLinkOpenAction? onYoutubeLinkOpen,
+    YTSeekActionMode? tapToSeek,
+    YTSeekActionMode? dragToSeek,
+    String? downloadFilenameBuilder,
+    DownloadNotifications? downloadNotifications,
+    bool? markVideoWatched,
+    InnertubeClients? innertubeClient,
+    bool setDefaultInnertubeClient = false,
+    bool? whiteVideoBGInLightMode,
+    bool? enableDimInLightMode,
+    bool? allowExperimentalCodecs,
+  }) {
+    if (showChannelWatermarkFullscreen != null) this.showChannelWatermarkFullscreen.value = showChannelWatermarkFullscreen;
+    if (showVideoEndcards != null) this.showVideoEndcards.value = showVideoEndcards;
+    if (autoStartRadio != null) this.autoStartRadio.value = autoStartRadio;
+    if (personalizedRelatedVideos != null) this.personalizedRelatedVideos.value = personalizedRelatedVideos;
 
-  @override
-  void _migrateLegacy() {
-    _dropKey('innertubeClient');
-    _dropKey('downloadParallelCount');
-    _dropKey('maxPageCacheDurationMin');
+    if (ytDownloadLocation != null) this.ytDownloadLocation.value = ytDownloadLocation;
+    if (ytMiniplayerDimAfterSeconds != null) this.ytMiniplayerDimAfterSeconds.value = ytMiniplayerDimAfterSeconds;
+    if (ytMiniplayerDimOpacity != null) this.ytMiniplayerDimOpacity.value = ytMiniplayerDimOpacity;
+    if (youtubeStyleMiniplayer != null) this.youtubeStyleMiniplayer.value = youtubeStyleMiniplayer;
+    if (preferNewComments != null) this.preferNewComments.value = preferNewComments;
+    if (isAudioOnlyMode != null) this.isAudioOnlyMode.value = isAudioOnlyMode;
+    if (rememberAudioOnly != null) this.rememberAudioOnly.value = rememberAudioOnly;
+    if (topComments != null) this.topComments.value = topComments;
+    if (autoExtractVideoTagsFromInfo != null) this.autoExtractVideoTagsFromInfo.value = autoExtractVideoTagsFromInfo;
+    if (fallbackExtractInfoDescription != null) this.fallbackExtractInfoDescription.value = fallbackExtractInfoDescription;
+    if (onYoutubeLinkOpen != null) this.onYoutubeLinkOpen.value = onYoutubeLinkOpen;
+    if (tapToSeek != null) this.tapToSeek.value = tapToSeek;
+    if (dragToSeek != null) this.dragToSeek.value = dragToSeek;
+    if (downloadFilenameBuilder != null) this.downloadFilenameBuilder.value = downloadFilenameBuilder;
+    if (downloadNotifications != null) this.downloadNotifications.value = downloadNotifications;
+
+    if (markVideoWatched != null) this.markVideoWatched = markVideoWatched;
+    if (innertubeClient != null || setDefaultInnertubeClient) this.innertubeClient = innertubeClient;
+    if (whiteVideoBGInLightMode != null) this.whiteVideoBGInLightMode = whiteVideoBGInLightMode;
+    if (enableDimInLightMode != null) this.enableDimInLightMode = enableDimInLightMode;
+    if (allowExperimentalCodecs != null) this.allowExperimentalCodecs = allowExperimentalCodecs;
+    _writeToStorage();
+  }
+
+  void updateShortsVisible(YTVisibleShortPlaces place, bool show) {
+    ytVisibleShorts[place] = show;
+    _writeToStorage();
+  }
+
+  void updateMixesVisible(YTVisibleMixesPlaces place, bool show) {
+    ytVisibleMixes[place] = show;
+    _writeToStorage();
   }
 
   @override
-  void _migrateKeys() {
-    _dropKey('useNewNotificationExtractor');
+  void applyKuruSettings() {
+    ytVisibleShorts.value = <YTVisibleShortPlaces, bool>{
+      YTVisibleShortPlaces.history: false,
+      YTVisibleShortPlaces.homeFeed: false,
+      YTVisibleShortPlaces.relatedVideos: false,
+      YTVisibleShortPlaces.search: false,
+    };
+    personalizedRelatedVideos.value = false;
+    ytMiniplayerDimAfterSeconds.value = 12;
+    ytMiniplayerDimOpacity.value = 0.7;
+    fallbackExtractInfoDescription.value = false;
+    rememberAudioOnly.value = true;
+    whiteVideoBGInLightMode = true;
+    enableDimInLightMode = false;
+  }
+
+  void prepareSettingsFile() {
+    final json = prepareSettingsFile_();
+    if (json is! Map) return;
+
+    try {
+      showChannelWatermarkFullscreen.value = json['showChannelWatermarkFullscreen'] ?? showChannelWatermarkFullscreen.value;
+      showVideoEndcards.value = json['showVideoEndcards'] ?? showVideoEndcards.value;
+      autoStartRadio.value = json['autoStartRadio'] ?? autoStartRadio.value;
+      personalizedRelatedVideos.value = json['personalizedRelatedVideos'] ?? personalizedRelatedVideos.value;
+
+      ytDownloadLocation.value = json['ytDownloadLocation'] ?? ytDownloadLocation.value;
+      ytMiniplayerDimAfterSeconds.value = json['ytMiniplayerDimAfterSeconds'] ?? ytMiniplayerDimAfterSeconds.value;
+      ytMiniplayerDimOpacity.value = json['ytMiniplayerDimOpacity'] ?? ytMiniplayerDimOpacity.value;
+      youtubeStyleMiniplayer.value = json['youtubeStyleMiniplayer'] ?? youtubeStyleMiniplayer.value;
+      preferNewComments.value = json['preferNewComments'] ?? preferNewComments.value;
+      autoExtractVideoTagsFromInfo.value = json['autoExtractVideoTagsFromInfo'] ?? autoExtractVideoTagsFromInfo.value;
+      fallbackExtractInfoDescription.value = json['fallbackExtractInfoDescription'] ?? fallbackExtractInfoDescription.value;
+      rememberAudioOnly.value = json['rememberAudioOnly'] ?? rememberAudioOnly.value;
+      if (rememberAudioOnly.value) isAudioOnlyMode.value = json['isAudioOnlyMode'] ?? isAudioOnlyMode.value;
+      topComments.value = json['topComments'] ?? topComments.value;
+      onYoutubeLinkOpen.value = OnYoutubeLinkOpenAction.values.getEnum(json['onYoutubeLinkOpen']) ?? onYoutubeLinkOpen.value;
+      tapToSeek.value = YTSeekActionMode.values.getEnum(json['tapToSeek']) ?? tapToSeek.value;
+      dragToSeek.value = YTSeekActionMode.values.getEnum(json['dragToSeek']) ?? dragToSeek.value;
+
+      ytVisibleShorts.value = (json['ytVisibleShorts'] as Map?)?.map((key, value) => MapEntry(YTVisibleShortPlaces.values.getEnum(key)!, value)) ?? ytVisibleShorts.value;
+      ytVisibleMixes.value = (json['ytVisibleMixes'] as Map?)?.map((key, value) => MapEntry(YTVisibleMixesPlaces.values.getEnum(key)!, value)) ?? ytVisibleMixes.value;
+      downloadFilenameBuilder.value = json['downloadFilenameBuilder'] ?? downloadFilenameBuilder.value;
+      downloadNotifications.value = DownloadNotifications.values.getEnum(json['downloadNotifications']) ?? downloadNotifications.value;
+
+      final initialDefaultMetadataTagsInStorage = (json['initialDefaultMetadataTags'] as Map?);
+      if (initialDefaultMetadataTagsInStorage != null) {
+        for (final e in initialDefaultMetadataTagsInStorage.entries) {
+          initialDefaultMetadataTags[e.key] = e.value;
+        }
+      }
+
+      markVideoWatched = json['markVideoWatched'] ?? markVideoWatched;
+      innertubeClient = InnertubeClients.values.getEnum(json['innertubeClient']);
+      whiteVideoBGInLightMode = json['whiteVideoBGInLightMode'] ?? whiteVideoBGInLightMode;
+      enableDimInLightMode = json['enableDimInLightMode'] ?? enableDimInLightMode;
+      allowExperimentalCodecs = json['allowExperimentalCodecs'] ?? allowExperimentalCodecs;
+    } catch (e) {
+      printy(e, isError: true);
+    }
   }
 
   @override
-  void _onLoaded() {
-    if (!rememberAudioOnly.value) isAudioOnlyMode._setValue(isAudioOnlyMode.fallback);
-  }
+  Object get jsonToWrite => <String, dynamic>{
+        'showChannelWatermarkFullscreen': showChannelWatermarkFullscreen.value,
+        'showVideoEndcards': showVideoEndcards.value,
+        'autoStartRadio': autoStartRadio.value,
+        'personalizedRelatedVideos': personalizedRelatedVideos.value,
+        'ytDownloadLocation': ytDownloadLocation.value,
+        'ytMiniplayerDimAfterSeconds': ytMiniplayerDimAfterSeconds.value,
+        'ytMiniplayerDimOpacity': ytMiniplayerDimOpacity.value,
+        'youtubeStyleMiniplayer': youtubeStyleMiniplayer.value,
+        'preferNewComments': preferNewComments.value,
+        'autoExtractVideoTagsFromInfo': autoExtractVideoTagsFromInfo.value,
+        'fallbackExtractInfoDescription': fallbackExtractInfoDescription.value,
+        'isAudioOnlyMode': isAudioOnlyMode.value,
+        'rememberAudioOnly': rememberAudioOnly.value,
+        'topComments': topComments.value,
+        'onYoutubeLinkOpen': onYoutubeLinkOpen.value.name,
+        'tapToSeek': tapToSeek.value.name,
+        'dragToSeek': dragToSeek.value.name,
+        'ytVisibleShorts': ytVisibleShorts.map((key, value) => MapEntry(key.name, value)),
+        'ytVisibleMixes': ytVisibleMixes.map((key, value) => MapEntry(key.name, value)),
+        'downloadFilenameBuilder': downloadFilenameBuilder.value,
+        'downloadNotifications': downloadNotifications.value.name,
+        'initialDefaultMetadataTags': initialDefaultMetadataTags,
+        'markVideoWatched': markVideoWatched,
+        'innertubeClient': innertubeClient?.name,
+        'whiteVideoBGInLightMode': whiteVideoBGInLightMode,
+        'enableDimInLightMode': enableDimInLightMode,
+        'allowExperimentalCodecs': allowExperimentalCodecs,
+      };
 
-  @override
-  bool get syncable => true;
+  Future<void> _writeToStorage() => writeToStorage();
 
   @override
   String get filePath => AppPaths.SETTINGS_YOUTUBE;

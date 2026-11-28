@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:namida/core/utils.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
 
 class SearchBarAnimation extends StatefulWidget {
@@ -83,22 +82,22 @@ class SearchBarAnimation extends StatefulWidget {
   final TextStyle? enteredTextStyle;
 
   /// OnSaved function for the textFormField, In order to use this user must wrap this widget into 'Form' widget.
-  final Function(String? value)? onSaved;
+  final Function? onSaved;
 
   /// OnChanged function for the textFormField.
-  final void Function(String value)? onChanged;
+  final Function? onChanged;
 
   /// onFieldSubmitted function for the textFormField.
-  final void Function(String value)? onFieldSubmitted;
+  final Function? onFieldSubmitted;
 
   /// onFieldSubmitted function for the textFormField.
-  final void Function()? onEditingComplete;
+  final Function? onEditingComplete;
 
   /// onExpansionComplete functions can be used to perform something just after searchbox is opened.
-  final void Function()? onExpansionComplete;
+  final Function? onExpansionComplete;
 
   /// onCollapseComplete functions can be used to perform something just after searchbox is closed.
-  final void Function()? onCollapseComplete;
+  final Function? onCollapseComplete;
 
   /// onPressButton function can be used to handle open/close searchbar button taps.
   /// it may be used for animation start handling
@@ -116,7 +115,6 @@ class SearchBarAnimation extends StatefulWidget {
   final Radius? cursorRadius;
 
   final bool initiallyAlwaysExpanded;
-  final RxBaseCore<bool>? isOpenWhileAlwaysExpanded;
 
   const SearchBarAnimation({
     super.key,
@@ -160,7 +158,6 @@ class SearchBarAnimation extends StatefulWidget {
     this.cursorHeight,
     this.cursorRadius,
     this.initiallyAlwaysExpanded = false,
-    this.isOpenWhileAlwaysExpanded,
   });
 
   @override
@@ -170,13 +167,8 @@ class SearchBarAnimation extends StatefulWidget {
 class SearchBarAnimationState extends State<SearchBarAnimation> with SingleTickerProviderStateMixin {
   bool _alwaysExpanded = false;
   void setAlwaysExpanded(bool val) {
-    setState(() {
-      _alwaysExpanded = val;
-      if (val) _switcher = true;
-    });
+    _alwaysExpanded = val;
   }
-
-  RxBaseCore<bool>? get _alwaysExpandedOpenRx => _alwaysExpanded ? widget.isOpenWhileAlwaysExpanded : null;
 
   late AnimationController _animationController;
   final FocusNode focusNode = FocusNode();
@@ -202,7 +194,7 @@ class SearchBarAnimationState extends State<SearchBarAnimation> with SingleTicke
           blurRadius: _SBDimensions.d5,
           spreadRadius: _SBDimensions.d0,
           color: _SBColor.black45,
-        ),
+        )
       ],
     ),
   );
@@ -230,14 +222,6 @@ class SearchBarAnimationState extends State<SearchBarAnimation> with SingleTicke
   Widget build(BuildContext context) {
     final smallButtonTotalPadding = _SBDimensions.d5 * 2 + widget.buttonWidgetSmallPadding;
     final smallButtonTotalPaddingPart = smallButtonTotalPadding * 0.6;
-    Widget buttonIconWidget = _switcher ? widget.secondaryButtonWidget : widget.buttonWidget;
-    final alwaysExpandedOpenRx = _alwaysExpandedOpenRx;
-    if (alwaysExpandedOpenRx != null) {
-      buttonIconWidget = ObxO(
-        rx: alwaysExpandedOpenRx,
-        builder: (context, isOpen) => isOpen ? widget.secondaryButtonWidget : widget.buttonWidget,
-      );
-    }
     return Container(
       height: _SBDimensions.d60,
       alignment: widget.isSearchBoxOnRightSide ? Alignment.centerRight : Alignment.centerLeft,
@@ -245,25 +229,24 @@ class SearchBarAnimationState extends State<SearchBarAnimation> with SingleTicke
         decoration: BoxDecoration(
           color: showBgColor ? widget.searchBoxColour : _SBColor.transparent,
           border: Border.all(
-            color: !widget.enableBoxBorder
-                ? _SBColor.transparent
-                : showBgColor
-                ? widget.searchBoxBorderColour!
-                : _SBColor.transparent,
-          ),
+              color: !widget.enableBoxBorder
+                  ? _SBColor.transparent
+                  : showBgColor
+                      ? widget.searchBoxBorderColour!
+                      : _SBColor.transparent),
           borderRadius: BorderRadius.circular(_SBDimensions.d30),
           boxShadow: (!showBgColor)
               ? null
               : ((widget.enableBoxShadow)
-                    ? [
-                        const BoxShadow(
-                          color: _SBColor.black26,
-                          spreadRadius: -_SBDimensions.d10,
-                          blurRadius: _SBDimensions.d10,
-                          offset: Offset(_SBDimensions.d0, _SBDimensions.d7),
-                        ),
-                      ]
-                    : null),
+                  ? [
+                      const BoxShadow(
+                        color: _SBColor.black26,
+                        spreadRadius: -_SBDimensions.d10,
+                        blurRadius: _SBDimensions.d10,
+                        offset: Offset(_SBDimensions.d0, _SBDimensions.d7),
+                      ),
+                    ]
+                  : null),
         ),
         child: AnimatedContainer(
           duration: Duration(milliseconds: widget.durationInMilliSeconds),
@@ -278,15 +261,20 @@ class SearchBarAnimationState extends State<SearchBarAnimation> with SingleTicke
               AnimatedPositioned(
                 duration: Duration(milliseconds: widget.durationInMilliSeconds),
                 top: _SBDimensions.d5,
-                left: widget.isSearchBoxOnRightSide ? _SBDimensions.d4 : null,
-                right: !widget.isSearchBoxOnRightSide ? _SBDimensions.d4 : null,
+                left: widget.isSearchBoxOnRightSide ? _SBDimensions.d6 : null,
+                right: !widget.isSearchBoxOnRightSide ? _SBDimensions.d6 : null,
                 curve: Curves.easeOut,
                 child: AnimatedOpacity(
                   opacity: (!_switcher) ? _SBDimensions.d0 : _SBDimensions.d1,
                   duration: const Duration(milliseconds: _SBDimensions.t700),
-                  child: _EmptyTextDimmer(
-                    controller: widget.textEditingController,
-                    child: widget.trailingWidget,
+                  child: RepaintBoundary(
+                    child: Container(
+                      padding: const EdgeInsets.all(_SBDimensions.d8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(_SBDimensions.d30),
+                      ),
+                      child: widget.trailingWidget,
+                    ),
                   ),
                 ),
               ),
@@ -295,24 +283,20 @@ class SearchBarAnimationState extends State<SearchBarAnimation> with SingleTicke
                 left: (!_switcher)
                     ? _SBDimensions.d20
                     : (!widget.textAlignToRight)
-                    ? _SBDimensions.d26
-                    : _SBDimensions.d80,
-                right: (!_switcher)
-                    ? _SBDimensions.d20
-                    : (!widget.textAlignToRight)
-                    ? _SBDimensions.d10
-                    : _SBDimensions.d80,
+                        ? _SBDimensions.d35
+                        : _SBDimensions.d80,
                 curve: Curves.easeOut,
-                top: 6.0,
-                bottom: 6.0,
+                top: _SBDimensions.d11,
                 child: AnimatedOpacity(
                   opacity: (!_switcher) ? _SBDimensions.d0 : _SBDimensions.d1,
                   duration: const Duration(milliseconds: _SBDimensions.t200),
-                  child: Container(
-                    padding: const EdgeInsets.only(left: _SBDimensions.d11),
-                    alignment: Alignment.center,
-                    width: smallButtonTotalPaddingPart + (widget.searchBoxWidth ?? MediaQuery.sizeOf(context).width),
-                    child: _textFormField(context, smallButtonTotalPaddingPart),
+                  child: RepaintBoundary(
+                    child: Container(
+                      padding: const EdgeInsets.only(left: _SBDimensions.d10),
+                      alignment: Alignment.topCenter,
+                      width: smallButtonTotalPaddingPart + (widget.searchBoxWidth ?? MediaQuery.sizeOf(context).width) / _SBDimensions.d1_7,
+                      child: _textFormField(context, smallButtonTotalPaddingPart),
+                    ),
                   ),
                 ),
               ),
@@ -322,12 +306,12 @@ class SearchBarAnimationState extends State<SearchBarAnimation> with SingleTicke
                 right: smallButtonTotalPadding,
                 child: Align(
                   alignment: widget.isSearchBoxOnRightSide ? Alignment.centerRight : Alignment.centerLeft,
-                  child: CustomAnimatedSwitcher(
+                  child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: _SBDimensions.t200),
                     child: AnimatedOpacity(
                       opacity: (!_switcher) ? _SBDimensions.d0 : _SBDimensions.d1,
                       duration: const Duration(milliseconds: _SBDimensions.t200),
-                      child: widget.buttonWidgetSmall != null ? widget.buttonWidgetSmall! : const SizedBox(),
+                      child: RepaintBoundary(child: widget.buttonWidgetSmall != null ? widget.buttonWidgetSmall! : const SizedBox()),
                     ),
                   ),
                 ),
@@ -345,10 +329,13 @@ class SearchBarAnimationState extends State<SearchBarAnimation> with SingleTicke
                           child: DecoratedBoxTransition(
                             decoration: decorationTween.animate(_animationController),
                             child: TapDetector(
-                              onTap: _onButtonTap,
+                              onTap: () {
+                                widget.onPressButton?.call(!_switcher);
+                                _onTapFunctionOriginalAnim();
+                              },
                               child: CircleAvatar(
                                 backgroundColor: widget.buttonColour,
-                                child: buttonIconWidget,
+                                child: _switcher ? widget.secondaryButtonWidget : widget.buttonWidget,
                               ),
                             ),
                           ),
@@ -366,15 +353,18 @@ class SearchBarAnimationState extends State<SearchBarAnimation> with SingleTicke
                                       blurRadius: _SBDimensions.d5,
                                       color: widget.buttonShadowColour!,
                                       spreadRadius: widget.buttonElevation,
-                                    ),
+                                    )
                                   ]
                                 : null,
                           ),
                           child: TapDetector(
-                            onTap: _onButtonTap,
+                            onTap: () {
+                              widget.onPressButton?.call(!_switcher);
+                              _onTapFunction();
+                            },
                             child: CircleAvatar(
                               backgroundColor: widget.buttonColour,
-                              child: buttonIconWidget,
+                              child: _switcher ? widget.secondaryButtonWidget : widget.buttonWidget,
                             ),
                           ),
                         ),
@@ -387,24 +377,12 @@ class SearchBarAnimationState extends State<SearchBarAnimation> with SingleTicke
     );
   }
 
-  void _onButtonTap() {
-    final isButtonOpen = _alwaysExpandedOpenRx?.value ?? _switcher;
-    final shouldOpen = !isButtonOpen;
-    widget.onPressButton?.call(shouldOpen);
-    openCloseSearchBar(forceOpen: shouldOpen);
-  }
-
   void openCloseSearchBar({bool forceOpen = false}) {
     if (widget.isOriginalAnimation) {
       _onTapFunctionOriginalAnim(forceOpen: forceOpen);
     } else {
       _onTapFunction(forceOpen: forceOpen);
     }
-  }
-
-  void closeSearchBar() {
-    if (!_switcher || _alwaysExpanded) return;
-    openCloseSearchBar();
   }
 
   /// This is the tap function for the animation style not for the original animation style.
@@ -465,67 +443,60 @@ class SearchBarAnimationState extends State<SearchBarAnimation> with SingleTicke
 
   /// This function is for the textFormField of searchbar.
   Widget _textFormField(BuildContext context, double rightPadding) {
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: Padding(
-            padding: EdgeInsets.only(right: rightPadding),
-            child: TextFormField(
-              textAlignVertical: TextAlignVertical.center,
-              maxLength: null,
-              maxLines: null,
-              expands: true,
-              controller: widget.textEditingController,
-              inputFormatters: widget.inputFormatters,
-              focusNode: focusNode,
-              cursorWidth: _SBDimensions.d2,
-              textInputAction: TextInputAction.search,
-              onTap: widget.onTap,
-              onTapOutside: widget.onTapOutside,
-              cursorHeight: widget.cursorHeight,
-              cursorRadius: widget.cursorRadius,
-              onFieldSubmitted: (String value) {
-                setState(() {
-                  switcher = true;
-                });
-                widget.onFieldSubmitted?.call(value);
-              },
-              onEditingComplete: () {
-                unFocusKeyboard();
-                setState(() {
-                  switcher = false;
-                });
-                widget.onEditingComplete?.call();
-              },
-              keyboardType: widget.textInputType,
-              onChanged: widget.onChanged,
-              onSaved: widget.onSaved,
-              style: widget.enteredTextStyle ?? const TextStyle(color: _SBColor.black),
-              cursorColor: widget.cursorColour,
-              textAlign: widget.textAlignToRight ? TextAlign.right : TextAlign.left,
-              decoration: InputDecoration(
-                contentPadding: EdgeInsets.zero,
-                isDense: true,
-                floatingLabelBehavior: FloatingLabelBehavior.never,
-                hintText: widget.hintText,
-                hintStyle:
-                    widget.hintTextStyle?.call(kIsWeb ? _SBDimensions.d1_5 : _SBDimensions.d1_2) ??
-                    const TextStyle(
-                      color: _SBColor.grey,
-                      fontSize: _SBDimensions.d15,
-                      fontWeight: FontWeight.w400,
-                      height: kIsWeb ? _SBDimensions.d1_5 : _SBDimensions.d1_2,
-                    ),
-                alignLabelWithHint: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(_SBDimensions.d20),
-                  borderSide: BorderSide.none,
-                ),
+    return Padding(
+      padding: EdgeInsets.only(right: rightPadding),
+      child: TextFormField(
+        controller: widget.textEditingController,
+        inputFormatters: widget.inputFormatters,
+        focusNode: focusNode,
+        cursorWidth: _SBDimensions.d2,
+        textInputAction: TextInputAction.search,
+        onTap: widget.onTap,
+        onTapOutside: widget.onTapOutside,
+        cursorHeight: widget.cursorHeight,
+        cursorRadius: widget.cursorRadius,
+        onFieldSubmitted: (String value) {
+          setState(() {
+            switcher = true;
+          });
+          (widget.onFieldSubmitted != null) ? widget.onFieldSubmitted!(value) : debugPrint('onFieldSubmitted Not Used');
+        },
+        onEditingComplete: () {
+          unFocusKeyboard();
+          setState(() {
+            switcher = false;
+          });
+          (widget.onEditingComplete != null) ? widget.onEditingComplete?.call() : debugPrint('onEditingComplete Not Used');
+        },
+        keyboardType: widget.textInputType,
+        onChanged: (var value) {
+          (widget.onChanged != null) ? widget.onChanged?.call(value) : debugPrint('onChanged Not Used');
+        },
+        onSaved: (var value) {
+          (widget.onSaved != null) ? widget.onSaved?.call(value) : debugPrint('onSaved Not Used');
+        },
+        style: widget.enteredTextStyle ?? const TextStyle(color: _SBColor.black),
+        cursorColor: widget.cursorColour,
+        textAlign: widget.textAlignToRight ? TextAlign.right : TextAlign.left,
+        decoration: InputDecoration(
+          contentPadding: const EdgeInsets.only(bottom: _SBDimensions.d8),
+          isDense: true,
+          floatingLabelBehavior: FloatingLabelBehavior.never,
+          hintText: widget.hintText,
+          hintStyle: widget.hintTextStyle?.call(kIsWeb ? _SBDimensions.d1_5 : _SBDimensions.d1_2) ??
+              const TextStyle(
+                color: _SBColor.grey,
+                fontSize: _SBDimensions.d15,
+                fontWeight: FontWeight.w400,
+                height: kIsWeb ? _SBDimensions.d1_5 : _SBDimensions.d1_2,
               ),
-            ),
+          alignLabelWithHint: true,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(_SBDimensions.d20),
+            borderSide: BorderSide.none,
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -535,59 +506,6 @@ class SearchBarAnimationState extends State<SearchBarAnimation> with SingleTicke
     if (!currentFocusScope.hasPrimaryFocus && currentFocusScope.hasFocus) {
       FocusManager.instance.primaryFocus?.unfocus();
     }
-  }
-}
-
-class _EmptyTextDimmer extends StatefulWidget {
-  final TextEditingController controller;
-  final Widget child;
-
-  const _EmptyTextDimmer({required this.controller, required this.child});
-
-  @override
-  State<_EmptyTextDimmer> createState() => _EmptyTextDimmerState();
-}
-
-class _EmptyTextDimmerState extends State<_EmptyTextDimmer> {
-  late bool _isEmpty = widget.controller.text.isEmpty;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_onTextChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant _EmptyTextDimmer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller == widget.controller) return;
-    oldWidget.controller.removeListener(_onTextChanged);
-    widget.controller.addListener(_onTextChanged);
-    _onTextChanged();
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onTextChanged);
-    super.dispose();
-  }
-
-  void _onTextChanged() {
-    final isEmpty = widget.controller.text.isEmpty;
-    if (isEmpty == _isEmpty) return;
-    setState(() => _isEmpty = isEmpty);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      ignoring: _isEmpty,
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: _SBDimensions.t400),
-        opacity: _isEmpty ? 0.5 : 1.0,
-        child: widget.child,
-      ),
-    );
   }
 }
 
@@ -609,23 +527,24 @@ class _SBDimensions {
   static const double d1 = 1.0;
   static const double d1_2 = 1.2;
   static const double d1_5 = 1.5;
+  static const double d1_7 = 1.7;
   static const double d2 = 2.0;
-  static const double d4 = 4.0;
   static const double d5 = 5.0;
+  static const double d6 = 6.0;
   static const double d7 = 7.0;
+  static const double d8 = 8.0;
   static const double d10 = 10.0;
   static const double d11 = 11.0;
   static const double d15 = 15.0;
   static const double d20 = 20.0;
-  static const double d26 = 26.0;
   static const double d30 = 30.0;
+  static const double d35 = 35.0;
   static const double d48 = 48.0;
   static const double d60 = 60.0;
   static const double d80 = 80.0;
 
   /// Time values
   static const int t200 = 200;
-  static const int t400 = 200;
   static const int t700 = 700;
   static const int t1000 = 1000;
 }

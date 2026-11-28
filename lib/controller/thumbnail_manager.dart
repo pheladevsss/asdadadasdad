@@ -6,16 +6,14 @@ import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 
-import 'package:namico_db_wrapper/namico_db_wrapper.dart';
-import 'package:rhttp/rhttp.dart';
 import 'package:youtipie/class/thumbnail.dart';
 
+import 'package:namida/base/ports_provider.dart';
 import 'package:namida/class/http_manager.dart';
+import 'package:namida/class/http_response_wrapper.dart';
 import 'package:namida/controller/ffmpeg_controller.dart';
-import 'package:namida/controller/network_proxy_controller.dart';
 import 'package:namida/core/constants.dart';
 import 'package:namida/core/extensions.dart';
-import 'package:namida/youtube/class/download_task_base.dart';
 import 'package:namida/youtube/controller/youtube_history_controller.dart';
 import 'package:namida/youtube/widgets/yt_thumbnail.dart';
 
@@ -23,15 +21,13 @@ class ThumbnailManager {
   static final ThumbnailManager inst = ThumbnailManager._internal();
   ThumbnailManager._internal();
 
-  static final _ytimgUrlRegex = RegExp(r'i\.ytimg\.com/vi.*?/');
-
   final _thumbnailDownloader = _YTThumbnailDownloadManager();
 
-  static Future<String> getPathToYTImage(String? id) async {
+  static String getPathToYTImage(String? id) {
     String getPath(String prefix) => "${AppDirs.YT_THUMBNAILS}$prefix$id.png";
 
     final path = getPath('');
-    if (await File(path).exists()) {
+    if (File(path).existsSync()) {
       return path;
     }
 
@@ -47,15 +43,8 @@ class ThumbnailManager {
   }) {
     final dirPrefix = isTemp ? 'temp${Platform.pathSeparator}' : '';
 
-    // for some weird reason, sometimes the supplied id is sus
-    if (id != null && id.length != 11) {
-      url = id;
-      id = null;
-    }
-
     final goodId = id != null && id.isNotEmpty;
     if (goodId || type == ThumbnailType.video) {
-      final innerDirPath = AppDirs.YT_THUMBNAILS;
       String? filename;
       if (symlinkId != null) {
         filename = symlinkId;
@@ -86,15 +75,15 @@ class ThumbnailManager {
                 return null;
               },
             );
-            if (filename != null) filename = DownloadTaskFilename.cleanupFilename(filename, parentDirPath: innerDirPath);
+            filename = filename?.splitLast('?');
           }
         } catch (_) {}
       }
       if (filename == null || filename.isEmpty) return null;
-      return File("$innerDirPath$dirPrefix$filename");
+      return File("${AppDirs.YT_THUMBNAILS}$dirPrefix$filename");
     }
     String? finalUrl = url;
-    final imageUrl = finalUrl?.split(_ytimgUrlRegex);
+    final imageUrl = finalUrl?.split(RegExp(r'i\.ytimg\.com/vi.*?/'));
     if (imageUrl != null && imageUrl.length > 1) {
       finalUrl = imageUrl.last.splitFirst('?').replaceAll('/', '_');
     } else {
@@ -102,9 +91,7 @@ class ThumbnailManager {
     }
 
     if (finalUrl != null) {
-      final innerDirPath = AppDirs.YT_THUMBNAILS_CHANNELS;
-      finalUrl = DownloadTaskFilename.cleanupFilename(finalUrl, parentDirPath: innerDirPath);
-      return File("$innerDirPath$dirPrefix${symlinkId ?? finalUrl}");
+      return File("${AppDirs.YT_THUMBNAILS_CHANNELS}$dirPrefix${symlinkId ?? finalUrl}");
     }
 
     return null;
@@ -119,85 +106,22 @@ class ThumbnailManager {
   }) async {
     final prefix = !isLocal ? 'EXT_' : '';
     final dir = cacheDirPath ?? (isLocal ? AppDirs.THUMBNAILS : AppDirs.YT_THUMBNAILS);
-    if (!idOrFileNameWithExt.endsWith('.png')) idOrFileNameWithExt = '$idOrFileNameWithExt.png';
-    final file = File("$dir$prefix$idOrFileNameWithExt");
-    if (forceExtract == false && await file.exists()) return file;
+    final file = File("$dir$prefix$idOrFileNameWithExt.png");
+    if (forceExtract == false && file.existsSync()) return file;
     await NamidaFFMPEG.inst.extractVideoThumbnail(videoPath: videoPath, thumbnailSavePath: file.path);
     final fileExists = await file.exists();
     return fileExists ? file : null;
   }
 
-  /// sync twin of [getYoutubeThumbnailFromCache], a widget needs the path before its first frame.
   File? getYoutubeThumbnailFromCacheSync({
     String? id,
     String? customUrl,
-    bool? isTemp = false,
+    bool isTemp = false,
     required ThumbnailType type,
   }) {
     if (id == null && customUrl == null) return null;
-
-    if (isTemp == null) {
-      final file1 = imageUrlToCacheFile(
-        id: id,
-        url: customUrl,
-        isTemp: false,
-        type: type,
-      );
-      if (file1 != null && file1.existsSync()) return file1;
-      final file2 = imageUrlToCacheFile(
-        id: id,
-        url: customUrl,
-        isTemp: true,
-        type: type,
-      );
-      if (file2 != null && file2.existsSync()) return file2;
-      return null;
-    }
-
-    final file = imageUrlToCacheFile(
-      id: id,
-      url: customUrl,
-      isTemp: isTemp,
-      type: type,
-    );
+    final file = imageUrlToCacheFile(id: id, url: customUrl, isTemp: isTemp, type: type);
     if (file != null && file.existsSync()) return file;
-    return null;
-  }
-
-  Future<File?> getYoutubeThumbnailFromCache({
-    String? id,
-    String? customUrl,
-    bool? isTemp = false,
-    required ThumbnailType type,
-  }) async {
-    if (id == null && customUrl == null) return null;
-
-    if (isTemp == null) {
-      // -- check for both if temp == null
-      final file1 = imageUrlToCacheFile(
-        id: id,
-        url: customUrl,
-        isTemp: false,
-        type: type,
-      );
-      if (file1 != null && await file1.exists()) return file1;
-      final file2 = imageUrlToCacheFile(
-        id: id,
-        url: customUrl,
-        isTemp: true,
-        type: type,
-      );
-      if (file2 != null && await file2.exists()) return file2;
-      return null;
-    }
-
-    final file = imageUrlToCacheFile(
-      id: id,
-      url: customUrl,
-      isTemp: isTemp,
-      type: type,
-    );
-    if (file != null && await file.exists()) return file;
     return null;
   }
 
@@ -212,28 +136,17 @@ class ThumbnailManager {
 
     final isTemp = isImportantInCache ? false : true;
 
-    final file = imageUrlToCacheFile(
-      id: id,
-      url: customUrl,
-      isTemp: isTemp,
-      type: type,
-    );
+    final file = imageUrlToCacheFile(id: id, url: customUrl, isTemp: isTemp, type: type);
     if (file == null) return null;
-    if (await file.exists()) return file;
+    if (file.existsSync()) return file;
 
     if (symlinkId != null) {
       try {
-        final symlinkfile = imageUrlToCacheFile(
-          id: id,
-          url: customUrl,
-          symlinkId: symlinkId,
-          isTemp: isTemp,
-          type: type,
-        );
-        if (symlinkfile != null && await symlinkfile.exists()) {
-          final targetFilePath = await Link.fromUri(symlinkfile.uri).target();
+        final symlinkfile = imageUrlToCacheFile(id: id, url: customUrl, symlinkId: symlinkId, isTemp: isTemp, type: type);
+        if (symlinkfile != null && symlinkfile.existsSync()) {
+          final targetFilePath = Link.fromUri(symlinkfile.uri).targetSync();
           final targetFile = File(targetFilePath);
-          if (await targetFile.exists()) return targetFile;
+          if (targetFile.existsSync()) return targetFile;
         }
       } catch (_) {}
     }
@@ -247,6 +160,7 @@ class ThumbnailManager {
       destinationFile: file,
       symlinkId: symlinkId,
       isTemp: isTemp,
+      forceRequest: false,
       lowerResYTID: false,
     );
 
@@ -254,13 +168,8 @@ class ThumbnailManager {
 
     if (isTemp == false) {
       // return the low res if high res failed
-      final filetemp = imageUrlToCacheFile(
-        id: id,
-        url: customUrl,
-        isTemp: true,
-        type: type,
-      );
-      if (filetemp != null && await filetemp.exists()) return filetemp;
+      final filetemp = imageUrlToCacheFile(id: id, url: customUrl, isTemp: true, type: type);
+      if (filetemp != null && filetemp.existsSync()) return filetemp;
     }
 
     return null;
@@ -271,17 +180,12 @@ class ThumbnailManager {
 
     bool isTemp = true;
     if (useHighQualityIfEnoughListens) {
-      final listens = YoutubeHistoryController.inst.topTracksMapListens.value[videoId]?.length ?? 0;
+      final listens = YoutubeHistoryController.inst.topTracksMapListens[videoId]?.length ?? 0;
       if (listens >= 10) isTemp = false; // fetch full res if listens >= 10
     }
     final bool lowerResYTID = isTemp;
 
-    final file = imageUrlToCacheFile(
-      id: videoId,
-      url: null,
-      isTemp: isTemp,
-      type: ThumbnailType.video,
-    );
+    final file = imageUrlToCacheFile(id: videoId, url: null, isTemp: isTemp, type: ThumbnailType.video);
     if (file == null) return null;
     final downloaded = await _getYoutubeThumbnail(
       itemId: videoId,
@@ -291,13 +195,12 @@ class ThumbnailManager {
       destinationFile: file,
       symlinkId: symlinkId,
       isTemp: isTemp,
+      forceRequest: false,
       lowerResYTID: lowerResYTID,
     );
 
     return downloaded;
   }
-
-  bool isThumbnailNotFound(String itemId) => _thumbnailDownloader.isNotFound(itemId);
 
   void closeThumbnailClients(String itemId, bool isTemp) {
     _thumbnailDownloader.stopDownload(id: itemId, isTemp: isTemp);
@@ -309,10 +212,14 @@ class ThumbnailManager {
     required bool isVideo,
     required bool lowerResYTID,
     required bool isTemp,
+    required bool forceRequest,
     required bool isImportantInCache,
     required File destinationFile,
     required String? symlinkId,
   }) async {
+    final activeRequest = _thumbnailDownloader.resultForId(itemId, isTemp);
+    if (activeRequest != null) return activeRequest;
+
     final links = <String>[];
     if (urls != null) links.addAll(urls);
     if (isVideo) {
@@ -324,6 +231,7 @@ class ThumbnailManager {
     return _thumbnailDownloader.download(
       urls: links,
       id: itemId,
+      forceRequest: forceRequest,
       isImportantInCache: isImportantInCache,
       destinationFile: destinationFile,
       symlinkId: symlinkId,
@@ -342,9 +250,8 @@ class _VideoIdAndTemp {
   });
 
   @override
-  bool operator ==(Object other) {
+  bool operator ==(covariant _VideoIdAndTemp other) {
     if (identical(this, other)) return true;
-    if (other is! _VideoIdAndTemp) return false;
     return other.videoId == videoId && other.isTemp == isTemp;
   }
 
@@ -352,88 +259,71 @@ class _VideoIdAndTemp {
   int get hashCode => videoId.hashCode ^ isTemp.hashCode;
 }
 
-class _ActiveDownload {
-  final int token;
-  final Completer<File?> completer = Completer<File?>();
-  int waiters = 1;
+class _YTThumbnailDownloadManager with PortsProvider<SendPort> {
+  final _downloadCompleters = <_VideoIdAndTemp, Completer<File?>?>{}; // item id
+  final _requestsCountForId = <String, int>{}; // item id
+  final _shouldRetry = <String, bool>{}; // item id
+  final _notFoundThumbnails = <String, bool?>{}; // item id
 
-  _ActiveDownload(this.token);
-}
-
-class _YTThumbnailDownloadManager with PortsProvider<(SendPort, ClientSettings?)>, NetworkProxyPortsProvider<(SendPort, ClientSettings?)> {
-  final _activeDownloads = <_VideoIdAndTemp, _ActiveDownload>{};
-  final _notFoundThumbnails = <String, int>{}; // {item id: not found time ms}
-  final _tokens = IsolateMessageTokenWrapper.create();
-
-  static const _kNotFoundRetryMS = 1 * 60 * 60 * 1000; // 1 hour
-
-  bool isNotFound(String id) {
-    final notFoundMS = _notFoundThumbnails[id];
-    if (notFoundMS == null) return false;
-    if (DateTime.now().millisecondsSinceEpoch - notFoundMS > _kNotFoundRetryMS) {
-      _notFoundThumbnails.remove(id);
-      return false;
-    }
-    return true;
-  }
+  Future<File?>? resultForId(String id, bool temp) => _downloadCompleters[_VideoIdAndTemp(videoId: id, isTemp: temp)]?.future;
 
   Future<File?> download({
     required List<String> urls,
     required String id,
+    bool forceRequest = false,
     required bool isTemp,
     required bool isImportantInCache,
     required File destinationFile,
     required String? symlinkId,
   }) async {
-    if (isNotFound(id)) return null;
-
     final mapKey = _VideoIdAndTemp(videoId: id, isTemp: isTemp);
-    var active = _activeDownloads[mapKey];
-    if (active != null) {
-      active.waiters++;
-      final res = await active.completer.future;
-      active.waiters--;
-      return res;
-    }
+    if (_notFoundThumbnails[id] == true) return null;
 
-    active = _activeDownloads[mapKey] = _ActiveDownload(_tokens.getToken());
+    _requestsCountForId.update(id, (value) => value + 1, ifAbsent: () => 1);
+
+    if (forceRequest == false && _downloadCompleters[mapKey] != null) {
+      final res = await _downloadCompleters[mapKey]!.future;
+      _requestsCountForId.update(id, (value) => value - 1, ifAbsent: () => 0);
+      if (res != null || _shouldRetry[id] != true) {
+        return res;
+      }
+    }
+    _downloadCompleters[mapKey]?.completeIfWasnt(null);
+    _downloadCompleters[mapKey] = Completer<File?>();
+
     final p = {
-      'token': active.token,
       'urls': urls,
       'id': id,
+      'forceRequest': forceRequest,
       'isImportantInCache': isImportantInCache,
       'isTemp': isTemp,
       'destinationFile': destinationFile,
-      'symlinkId': ?symlinkId,
+      'symlinkId': symlinkId,
     };
-    try {
-      if (!isInitialized) await initialize();
-      await sendPort(p);
-    } catch (_) {
-      _onFileFinish(mapKey, active.token, null, false);
-    }
-    final res = await active.completer.future;
-    active.waiters--;
+    if (!isInitialized) await initialize();
+    await sendPort(p);
+    final res = await _downloadCompleters[mapKey]?.future;
+
+    _requestsCountForId.update(id, (value) => value - 1, ifAbsent: () => 0);
     return res;
   }
 
-  void stopDownload({required String id, required bool isTemp}) {
-    final mapKey = _VideoIdAndTemp(videoId: id, isTemp: isTemp);
-    final active = _activeDownloads[mapKey];
-    if (active == null || active.waiters > 1) return;
-    _onFileFinish(mapKey, active.token, null, false);
-    sendPort({'id': id, 'isTemp': isTemp, 'token': active.token, 'stop': true});
+  Future<void> stopDownload({required String id, required bool isTemp}) async {
+    final otherActiveRequests = _requestsCountForId[id];
+    if (otherActiveRequests == null || otherActiveRequests <= 1) {
+      // -- only close if active requests only 1
+      _onFileFinish(id, null, null, true, isTemp);
+      final p = {'id': id, 'stop': true};
+      await sendPort(p);
+    }
   }
 
-  static Future<void> _prepareDownloadResources((SendPort, ClientSettings?) params) async {
-    final (sendPort, rhttpSettings) = params;
-    await Rhttp.init();
-    final httpManager = HttpMultiRequestManager.createSync(rhttpSettings);
-
+  static Future<void> _prepareDownloadResources(SendPort sendPort) async {
     final recievePort = ReceivePort();
     sendPort.send(recievePort.sendPort);
 
-    final activeRequests = <int, _IsolateThumbRequest>{}; // token
+    final httpManager = HttpMultiRequestManager();
+    final requesters = <String, Map<String, HttpClientWrapper>?>{}; // itemId: {urlPath: HttpClientWrapper}
 
     const bool deleteOldExtracted = true;
     final sep = Platform.pathSeparator;
@@ -445,158 +335,201 @@ class _YTThumbnailDownloadManager with PortsProvider<(SendPort, ClientSettings?)
     }
 
     Future<void> onThumbRequest(Map p) async {
-      final token = p['token'] as int;
-
-      if (p['stop'] == true) {
-        activeRequests[token]?.cancel();
-        return;
-      }
-
+      final stop = p['stop'] as bool?;
       final id = p['id'] as String;
-      final urls = p['urls'] as List<String>;
-      final isImportantInCache = p['isImportantInCache'] as bool;
-      final isTemp = p['isTemp'] as bool;
-      final destinationFile = p['destinationFile'] as File;
-      final symlinkId = p['symlinkId'] as String?;
 
-      if (destinationFile.existsSync()) {
-        if (isImportantInCache) updateLastAccessed(destinationFile);
-        return sendPort.send(
-          _YTThumbnailDownloadResult(
-            itemId: id,
-            isTemp: isTemp,
-            token: token,
-            file: destinationFile,
-            notfound: false,
-          ),
-        );
-      }
-
-      final request = _IsolateThumbRequest();
-      activeRequests[token] = request;
-
-      final tempFile = File("${destinationFile.path}.$token.temp");
-      File? downloaded;
-      int notFoundCount = 0;
-
-      try {
-        tempFile.createSync(recursive: true);
-        for (final url in urls) {
-          if (request.cancelled) break;
-          downloaded = await httpManager.executeQueued((requester) async {
-            if (request.cancelled) return null;
-            IOSink? sink;
-            try {
-              final response = await requester.getStream(url, cancelToken: request.cancelToken);
-              sink = tempFile.openWrite(mode: FileMode.writeOnly);
-              await sink.addStream(response.body);
-              await sink.close();
-              sink = null;
-              return tempFile.renameSync(destinationFile.path);
-            } on RhttpStatusCodeException catch (e) {
-              if (e.statusCode == 404) notFoundCount++;
-            } catch (_) {}
-            if (sink != null) {
-              try {
-                await sink.close();
-              } catch (_) {}
-            }
-            return null;
-          });
-          if (downloaded != null) break;
+      if (stop == true) {
+        final requestersForId = requesters[id]?.values;
+        if (requestersForId != null) {
+          for (final requester in requestersForId) {
+            requester.close();
+          }
+          requesters[id] = null;
         }
-      } catch (_) {}
-
-      activeRequests.remove(token);
-
-      if (downloaded == null) {
-        tempFile.delete().catchError((_) => File(''));
       } else {
-        if (symlinkId != null) {
-          Link("${downloaded.parent.path}$sep$symlinkId").create(downloaded.path).catchError((_) => Link(''));
-        }
-        if (deleteOldExtracted) {
-          File("${destinationFile.parent.path}${sep}EXT_${destinationFile.path.getFilename}").delete().catchError((_) => File(''));
-        }
-      }
+        final urls = p['urls'] as List<String>;
+        final forceRequest = p['forceRequest'] as bool? ?? false;
+        final isImportantInCache = p['isImportantInCache'] as bool? ?? false;
+        final isTemp = p['isTemp'] as bool? ?? false;
+        final destinationFile = p['destinationFile'] as File;
+        final symlinkId = p['symlinkId'] as String?;
 
-      sendPort.send(
-        _YTThumbnailDownloadResult(
+        if (forceRequest == false && destinationFile.existsSync()) {
+          final res = _YTThumbnailDownloadResult(
+            url: null,
+            urlPath: null,
+            itemId: id,
+            file: destinationFile,
+            isTempFile: isTemp,
+            aborted: false,
+            notfound: false,
+            isTemp: isTemp,
+          );
+          if (isImportantInCache) updateLastAccessed(destinationFile);
+          return sendPort.send(res);
+        }
+
+        requesters[id] ??= {};
+        bool? notfound;
+        _YTThumbnailDownloadResult? downloadedRes;
+        final destinationFileTemp = File("${destinationFile.path}.temp");
+        destinationFileTemp.createSync(recursive: true);
+        final fileStream = destinationFileTemp.openWrite(mode: FileMode.write);
+
+        Future<void> diposeIdRequestResources() async {
+          if (requesters[id] != null) {
+            for (final r in requesters[id]!.values) {
+              r.close();
+            }
+            requesters[id] = null;
+          }
+          try {
+            await fileStream.flush();
+            await fileStream.close(); // closing file.
+          } catch (_) {}
+          destinationFileTemp.delete().catchError((_) => File(''));
+        }
+
+        for (final url in urls) {
+          final urlPath = url.substring(url.lastIndexOf('/') + 1);
+          requesters[id]?[urlPath] = HttpClientWrapper();
+
+          downloadedRes = await httpManager.executeQueued(() async {
+            final requester = requesters[id]?[urlPath];
+
+            if (requester == null || requester.isClosed) {
+              // -- client closed, return true to break the loop
+              final res = _YTThumbnailDownloadResult(
+                url: url,
+                urlPath: urlPath,
+                itemId: id,
+                file: destinationFile,
+                isTempFile: isTemp,
+                aborted: true,
+                notfound: null,
+                isTemp: isTemp,
+              );
+              return res;
+            }
+
+            try {
+              final response = await requester.getUrl(Uri.parse(url));
+              notfound = response.statusCode == 404;
+              if (notfound == true) throw Exception('not found'); // as if request failed.
+
+              File? newFile;
+
+              final downloadStream = response.asBroadcastStream();
+              await fileStream.addStream(downloadStream); // this should throw if connection closed unexpectedly
+              await fileStream.flush();
+              await fileStream.close(); // this is already done by diposeIdRequestResources() but we do here bcz renaming can require that no processes are using the file
+
+              newFile = destinationFileTemp.renameSync(destinationFile.path); // rename .temp
+              if (symlinkId != null) {
+                Link("${newFile.parent.path}$sep$symlinkId").create(newFile.path).catchError((_) => Link(''));
+              }
+              if (deleteOldExtracted) {
+                File("${destinationFile.parent.path}${sep}EXT_${destinationFile.path.getFilename}").delete().catchError((_) => File(''));
+              }
+
+              final res = _YTThumbnailDownloadResult(
+                url: url,
+                urlPath: urlPath,
+                itemId: id,
+                file: newFile,
+                isTempFile: isTemp,
+                aborted: false,
+                notfound: false,
+                isTemp: isTemp,
+              );
+              return res;
+            } catch (_) {
+              return null;
+            }
+          });
+
+          if (downloadedRes != null) break; // break loop
+        }
+
+        diposeIdRequestResources();
+
+        downloadedRes ??= _YTThumbnailDownloadResult(
+          url: null,
+          urlPath: null,
           itemId: id,
+          file: null,
+          isTempFile: isTemp,
+          aborted: true,
+          notfound: notfound,
           isTemp: isTemp,
-          token: token,
-          file: downloaded,
-          notfound: downloaded == null && urls.isNotEmpty && notFoundCount == urls.length,
-        ),
-      );
+        );
+
+        sendPort.send(downloadedRes);
+      }
     }
 
     StreamSubscription? streamSub;
     streamSub = recievePort.listen((p) {
-      if (p == PortsProviderMessages.disposed) {
-        for (final request in activeRequests.values) {
-          request.cancel();
+      if (PortsProvider.isDisposeMessage(p)) {
+        for (final requestersMap in requesters.values) {
+          final requestersToClose = requestersMap?.values;
+          if (requestersToClose != null) {
+            for (final requester in requestersToClose) {
+              requester.close();
+            }
+          }
         }
-        activeRequests.clear();
+        requesters.clear();
         httpManager.closeClients();
         recievePort.close();
         streamSub?.cancel();
         return;
-      } else if (p is Map) {
+      } else {
         onThumbRequest(p);
-      } else if (p is NetworkProxyIsolateMessage) {
-        httpManager.replaceClients(p.rhttpSettings);
       }
     });
 
-    sendPort.send(PortsProviderMessages.prepared);
+    sendPort.send(null); // prepared
   }
 
   @override
   void onResult(dynamic result) {
     if (result is _YTThumbnailDownloadResult) {
-      final mapKey = _VideoIdAndTemp(videoId: result.itemId, isTemp: result.isTemp);
-      _onFileFinish(mapKey, result.token, result.file, result.notfound);
+      _onFileFinish(result.itemId, result.file, result.notfound, result.aborted, result.isTemp);
     }
   }
 
   @override
-  IsolateFunctionReturnBuild<(SendPort, ClientSettings?)> isolateFunction(SendPort port) {
-    return IsolateFunctionReturnBuild(_prepareDownloadResources, (port, rhttpSettingsForSpawn()));
+  IsolateFunctionReturnBuild<SendPort> isolateFunction(SendPort port) {
+    return IsolateFunctionReturnBuild(_prepareDownloadResources, port);
   }
 
-  void _onFileFinish(_VideoIdAndTemp mapKey, int token, File? downloadedFile, bool notfound) {
-    final active = _activeDownloads[mapKey];
-    if (active == null || active.token != token) return;
-    if (notfound) _notFoundThumbnails[mapKey.videoId] = DateTime.now().millisecondsSinceEpoch;
-    _activeDownloads.remove(mapKey);
-    active.completer.completeIfWasnt(downloadedFile);
-  }
-}
-
-class _IsolateThumbRequest {
-  final cancelToken = CancelToken();
-  bool cancelled = false;
-
-  void cancel() {
-    if (cancelled) return;
-    cancelled = true;
-    cancelToken.cancel();
+  void _onFileFinish(String itemId, File? downloadedFile, bool? notfound, bool aborted, bool isTemp) {
+    if (notfound != null) _notFoundThumbnails[itemId] = notfound;
+    _shouldRetry[itemId] = aborted;
+    final mapKey = _VideoIdAndTemp(videoId: itemId, isTemp: isTemp);
+    _downloadCompleters[mapKey]?.completeIfWasnt(downloadedFile);
   }
 }
 
 class _YTThumbnailDownloadResult {
+  final String? url;
+  final String? urlPath;
   final String itemId;
-  final bool isTemp;
-  final int token;
   final File? file;
-  final bool notfound;
+  final bool isTempFile;
+  final bool aborted;
+  final bool? notfound;
+  final bool isTemp;
 
   const _YTThumbnailDownloadResult({
+    required this.url,
+    required this.urlPath,
     required this.itemId,
-    required this.isTemp,
-    required this.token,
     required this.file,
+    required this.isTempFile,
+    required this.aborted,
     required this.notfound,
+    required this.isTemp,
   });
 }

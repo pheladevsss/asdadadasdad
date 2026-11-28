@@ -3,24 +3,14 @@
     package="com.msob7y.namida">
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <queries>
       <intent>
          <action android:name="android.intent.action.GET_CONTENT" />
@@ -29,372 +19,14 @@
      </queries>
     <application
         android:label="Namida"
-        android:name=".NamidaApplication"
+        android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:appCategory="audio"
         android:requestLegacyExternalStorage="true"
         android:supportsPictureInPicture="true"
-        android:allowBackup="false"
-        android:extractNativeLibs="true"
-        android:networkSecurityConfig="@xml/network_security_config"
-        android:enableOnBackInvokedCallback="false"
-        android:largeHeap="true"
+        android:usesCleartextTraffic="true"
+        android:allowBackup="true"
     >
-		<!-- SPLASH_AUTO_GENERATED START -->
-        <activity-alias
-            android:enabled="true"
-            android:name="com.msob7y.namida.DefaultIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.CutsieIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_cutsie"
-            android:roundIcon="@mipmap/ic_launcher_cutsie"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.JellydaIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_jellyda"
-            android:roundIcon="@mipmap/ic_launcher_jellyda"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.CutsiedaIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_cutsieda"
-            android:roundIcon="@mipmap/ic_launcher_cutsieda"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.KyundaIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_kyunda"
-            android:roundIcon="@mipmap/ic_launcher_kyunda"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.DokidaIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_dokida"
-            android:roundIcon="@mipmap/ic_launcher_dokida"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.NamiweenIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_namiween"
-            android:roundIcon="@mipmap/ic_launcher_namiween"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.EddyIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_eddy"
-            android:roundIcon="@mipmap/ic_launcher_eddy"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.NamichinIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_namichin"
-            android:roundIcon="@mipmap/ic_launcher_namichin"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.TetodaIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_tetoda"
-            android:roundIcon="@mipmap/ic_launcher_tetoda"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.SpaceIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_space"
-            android:roundIcon="@mipmap/ic_launcher_space"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.RetroIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_retro"
-            android:roundIcon="@mipmap/ic_launcher_retro"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.OokamiIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_ookami"
-            android:roundIcon="@mipmap/ic_launcher_ookami"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.OriginalIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_original"
-            android:roundIcon="@mipmap/ic_launcher_original"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.EnhancedIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_enhanced"
-            android:roundIcon="@mipmap/ic_launcher_enhanced"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.HollowIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_hollow"
-            android:roundIcon="@mipmap/ic_launcher_hollow"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.PastelIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_pastel"
-            android:roundIcon="@mipmap/ic_launcher_pastel"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.MonetIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_monet"
-            android:roundIcon="@mipmap/ic_launcher_monet"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.GlowyIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_glowy"
-            android:roundIcon="@mipmap/ic_launcher_glowy"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.SpookyIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_spooky"
-            android:roundIcon="@mipmap/ic_launcher_spooky"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.TiredIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher_tired"
-            android:roundIcon="@mipmap/ic_launcher_tired"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <!-- SPLASH_AUTO_GENERATED REMOVED ICONS START -->
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.ShadeIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.MiniIcon"
-            android:targetActivity=".NamidaMainActivity"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.MULTIWINDOW_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <!-- SPLASH_AUTO_GENERATED REMOVED ICONS END -->
-
-        <!-- SPLASH_AUTO_GENERATED END -->
-
-        <!-- launchMode must stay singleTask: one instance, always in namida's own task, every external intent (open with, share, links) arrives via onNewIntent.
-             standard/singleTop: other apps' VIEW/SEND create a 2nd activity inside their task, both share audio_service's cached engine, the 2nd steals it and namida's own window goes stale (#1310).
-             singleInstance: forces every activity namida starts (pickers, settings) into separate tasks.
-             singleInstancePerTask: android 12+ only, and still allows extra instances via NEW_DOCUMENT/MULTIPLE_TASK.
-             cost: the launcher icon closes external activities left on top (ex: an abandoned picker), acceptable. -->
         <activity
             android:name=".NamidaMainActivity"
             android:exported="true"
@@ -412,14 +44,13 @@
                  to determine the Window background behind the Flutter UI. -->
             <meta-data
                 android:name="io.flutter.embedding.android.NormalTheme"
-                android:resource="@style/NormalTheme" />
-            <meta-data
-                android:name="io.flutter.embedding.android.SplashScreenDrawable"
-                android:resource="@drawable/launch_background" />
+                android:resource="@style/NormalTheme"
+            />
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.MAIN" />
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.intent.action.MUSIC_PLAYER" />
+                <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.APP_MUSIC" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
@@ -449,30 +80,6 @@
                     android:host="patreonauth.msob7y.namida"
                     android:scheme="app" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:host="discordauth.msob7y.namida"
-                    android:scheme="app" />
-            </intent-filter>
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" />
-                <data android:host="namida.app" />
-                <data android:pathPrefix="/party" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:host="party"
-                    android:scheme="namida" />
-            </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -492,7 +99,6 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
             <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="audio/*" />
@@ -504,24 +110,12 @@
                 <data android:mimeType="text/*" />
             </intent-filter>
         </activity>
-        <!-- enabled only while usb direct is on, lets android offer namida as the dac's default app, which also grants access without asking -->
-        <activity-alias
-            android:enabled="false"
-            android:name="com.msob7y.namida.UsbDacHandler"
-            android:targetActivity=".NamidaMainActivity"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
-            </intent-filter>
-            <meta-data
-                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
-                android:resource="@xml/usb_audio_device_filter" />
-        </activity-alias>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data android:name="flutterEmbedding" android:value="2" />
         <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" />
 
+        <!-- ADD THIS "SERVICE" element -->
         <service android:name="com.ryanheise.audioservice.AudioService"
             android:foregroundServiceType="mediaPlayback"
             android:exported="true" ignore="Instantiatable">
@@ -530,77 +124,15 @@
             </intent-filter>
         </service>
 
+        <!-- ADD THIS "RECEIVER" element -->
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
             android:exported="true" ignore="Instantiatable">
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
-
-        <receiver android:name=".glance.SchwarzReceiver"
-          android:label="@string/widget_label"
-          android:exported="true">
-          <intent-filter>
-            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-          </intent-filter>
-          <meta-data
-            android:name="android.appwidget.provider"
-            android:resource="@xml/schwarz" />
-        </receiver>
-        <activity
-            android:name=".glance.SchwarzConfigActivity"
-            android:label="@string/widget_config_label"
-            android:theme="@style/WidgetConfigTheme"
-            android:excludeFromRecents="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
-        <service
-            android:name="NamidaQuickSettingsTile"
-            android:exported="true"
-            android:label="Namida" 
-            android:icon="@drawable/ic_stat_musicnote"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-              android:value="true" />
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-        <service
-            android:name="NamidaShuffleQuickSettingsTile"
-            android:exported="true"
-            android:label="Namida Shuffle"
-            android:icon="@drawable/shuffle"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-              android:value="true" />
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/share_paths" />
-        </provider>
-        <provider
-            android:name=".ArtworkProvider"
-            android:authorities="${applicationId}"
-            android:exported="true"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
     </application>
 </manifest>

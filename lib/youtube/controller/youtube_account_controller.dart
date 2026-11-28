@@ -7,16 +7,15 @@ import 'package:namico_subscription_manager/class/supabase_sub.dart';
 import 'package:namico_subscription_manager/class/support_tier.dart';
 import 'package:namico_subscription_manager/core/enum.dart';
 import 'package:namico_subscription_manager/namico_subscription_manager.dart';
-import 'package:youtipie/class/youtipie_feed/user_channel_info.dart';
+import 'package:namida/controller/logs_controller.dart';
+import 'package:youtipie/class/youtipie_feed/channel_info_item.dart';
 import 'package:youtipie/core/enum.dart';
-import 'package:youtipie/managers/account_manager.dart';
+import 'package:youtipie/managers/acount_manager.dart';
 import 'package:youtipie/youtipie.dart' hide logger;
 
 import 'package:namida/class/route.dart';
 import 'package:namida/controller/connectivity.dart';
-import 'package:namida/controller/logs_controller.dart';
 import 'package:namida/controller/navigator_controller.dart';
-import 'package:namida/controller/sensitive_data_key.dart';
 import 'package:namida/core/constants.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/translations/language.dart';
@@ -37,66 +36,19 @@ class YoutubeAccountController {
 
   /// By default, all account operations need membership, these are exceptions.
   static const _operationNeedsMembership = <YoutiPieOperation, bool>{
-    YoutiPieOperation.changeVideoLikeStatus: false,
     YoutiPieOperation.addVideoToHistory: false,
     YoutiPieOperation.fetchUserPlaylists: false,
     YoutiPieOperation.fetchUserPlaylistsNext: false,
-    YoutiPieOperation.fetchUserPlaylistsSort: false,
-    YoutiPieOperation.fetchUserChannels: false,
-    YoutiPieOperation.fetchUserChannelsNext: false,
-    YoutiPieOperation.fetchUserChannelsSort: false,
-    YoutiPieOperation.fetchUserChannelsAllVideos: false,
-    YoutiPieOperation.fetchUserChannelsAllVideosNext: false,
     YoutiPieOperation.getPlaylistsForVideo: false,
     YoutiPieOperation.getPlaylistEditInfo: false,
     YoutiPieOperation.addRemoveVideosPlaylist: false,
     YoutiPieOperation.createPlaylist: false,
-    YoutiPieOperation.sendVoteReturnYoutubeDislike: false,
-    YoutiPieOperation.fetchNotifications: false,
-    YoutiPieOperation.fetchNotificationsNext: false,
-    YoutiPieOperation.markNotificationRead: false,
-    YoutiPieOperation.fetchNotificationComments: false,
-    YoutiPieOperation.fetchNotificationCommentsNext: false,
-    YoutiPieOperation.sendFeedback: false,
-    YoutiPieOperation.undoFeedback: false,
   };
 
-  static const _operationHasErrorPage = <YoutiPieOperation, bool>{
-    YoutiPieOperation.fetchFeed: true,
-    YoutiPieOperation.fetchNotifications: true,
-    YoutiPieOperation.fetchHistory: true,
-    YoutiPieOperation.fetchUserPlaylists: true,
-    YoutiPieOperation.fetchUserChannels: true,
-    YoutiPieOperation.fetchUserChannelsNext: true,
-    YoutiPieOperation.fetchUserChannelsAllVideos: true,
-    YoutiPieOperation.fetchUserChannelsAllVideosNext: true,
-  };
-
-  static String formatMembershipErrorMessage(YoutiPieOperation? operation, MembershipType? ms) {
-    final currentMSMessage = lang.yourCurrentMembershipIs(name: "`${ms?.name ?? MembershipType.unknown.name}`");
-    if (operation == null) return currentMSMessage;
-
-    final operationMessage = lang.operationRequiresMembership(name: '`${MembershipType.cutie.name}`', operation: '`${operation.name}`');
-    return '$operationMessage. $currentMSMessage';
-  }
-
-  static bool operationBlockedByMembership(YoutiPieOperation operation, MembershipType? ms) {
-    final needsMembership = _operationNeedsMembership[operation] ?? true;
-    if (needsMembership) {
-      if (ms == null || ms.index < MembershipType.cutie.index) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  static bool _canShowOperationError(YoutiPieOperation operation) {
-    if (_operationHasErrorPage[operation] == true) return false;
-    return true;
-  }
-
-  static Future<void> initialize() async {
+  static void initialize() {
     current.canAddMultiAccounts = false;
+
+    NamicoSubscriptionManager.initialize(dataDirectory: AppDirs.YOUTIPIE_DATA);
 
     NamicoSubscriptionManager.onError = (message, e, st) {
       _showError(message, exception: e, manageSubscriptionButton: true, messageAsTitle: true);
@@ -107,21 +59,20 @@ class YoutubeAccountController {
       if (operation.requiresAccount) {
         if (current.activeAccountChannel.value == null) {
           // -- no account
-          if (_canShowOperationError(operation)) {
-            _showError(lang.operationRequiresAccount(name: '`${operation.name}`'), manageAccountButton: true);
-          }
+          _showError(lang.OPERATION_REQUIRES_ACCOUNT.replaceFirst('_NAME_', '`${operation.name}`'), manageAccountButton: true);
           return false;
         } else {
-          final ms = membership.userMembershipTypeGlobal.value;
-          if (operationBlockedByMembership(operation, ms)) {
-            // -- has account but no membership
-            if (_canShowOperationError(operation)) {
+          final needsMembership = _operationNeedsMembership[operation] ?? true;
+          if (needsMembership) {
+            final ms = membership.userMembershipTypeGlobal.value;
+            if (ms == null || ms.index < MembershipType.cutie.index) {
+              // -- has account but no membership
               _showError(
-                formatMembershipErrorMessage(operation, ms),
+                '${lang.OPERATION_REQUIRES_MEMBERSHIP.replaceFirst('_OPERATION_', '`${operation.name}`').replaceFirst('_NAME_', '`${MembershipType.cutie.name}`')}. ${lang.YOUR_CURRENT_MEMBERSHIP_IS.replaceFirst('_NAME_', "`${ms?.name ?? MembershipType.unknown.name}`")}',
                 manageSubscriptionButton: true,
               );
+              return false;
             }
-            return false;
           }
         }
       }
@@ -130,58 +81,38 @@ class YoutubeAccountController {
 
     YoutiPie.onOperationFailNoAccount = (operation) {
       if (current.activeAccountChannel.value == null) {
-        if (_canShowOperationError(operation)) {
-          _showError(lang.operationRequiresAccount(name: '`${operation.name}`'), manageAccountButton: true);
-        }
+        _showError(lang.OPERATION_REQUIRES_ACCOUNT.replaceFirst('_NAME_', '`${operation.name}`'), manageAccountButton: true);
         return true;
       }
       return false;
     };
 
-    final sensitiveKey = await SensitiveDataKey.obtain();
-    await NamicoSubscriptionManager.initialize(
-      dataDirectory: AppDirs.YOUTIPIE_DATA,
-      encryptionKey: sensitiveKey.key,
-      isNewKey: sensitiveKey.isNew,
-    );
-    if (sensitiveKey.isNew) SensitiveDataKey.markMigrated(SensitiveDb.memberships);
+    final patreonSupportTier = NamicoSubscriptionManager.patreon.getUserSupportTierInCacheValid();
+    if (patreonSupportTier != null) {
+      final ms = patreonSupportTier.toMembershipType();
+      membership.userPatreonTier.value = patreonSupportTier;
+      membership.userMembershipTypePatreon.value = patreonSupportTier.toMembershipType();
+      membership._updateGlobal(ms);
+    } else {
+      _pendingRequests['patreon'] = () async => await membership.checkPatreon(showError: false);
+    }
 
-    await fetchAccSupportDetails();
-  }
-
-  static Future<void> fetchAccSupportDetails() async {
-    await Future.wait([
-      () async {
-        final patreonSupportTier = await NamicoSubscriptionManager.patreon.getUserSupportTierInCacheValid();
-        if (patreonSupportTier != null) {
-          final ms = patreonSupportTier.toMembershipType();
-          membership.userPatreonTier.value = patreonSupportTier;
-          membership.userMembershipTypePatreon.value = ms;
-          membership._updateGlobal();
-        } else {
-          _pendingRequests['patreon'] = () async => await membership.checkPatreon(showError: false);
+    final supasub = NamicoSubscriptionManager.supabase.getUserSubInCacheValid();
+    if (supasub != null) {
+      final ms = supasub.toMembershipType();
+      membership.userSupabaseSub.value = supasub;
+      membership.userMembershipTypeSupabase.value = supasub.toMembershipType();
+      membership._updateGlobal(ms);
+    } else {
+      final info = NamicoSubscriptionManager.supabase.getUserSubInCache();
+      if (info != null) {
+        final uuid = info.uuid;
+        final email = info.email;
+        if (uuid != null && email != null) {
+          _pendingRequests['supabase'] = () async => await membership.checkSupabase(uuid, email);
         }
-      }(),
-      () async {
-        final supasub = await NamicoSubscriptionManager.supabase.getUserSubValidCache();
-        if (supasub != null) {
-          final ms = supasub.toMembershipType();
-          membership.userSupabaseSub.value = supasub;
-          membership.userMembershipTypeSupabase.value = ms;
-          membership._updateGlobal();
-        } else {
-          final info = await NamicoSubscriptionManager.supabase.getUserSubInCache();
-          if (info != null) {
-            final uuid = info.uuid;
-            final email = info.email;
-            if (uuid != null && email != null) {
-              _pendingRequests['supabase'] = () async => await membership.checkSupabase(uuid, email);
-            }
-          }
-        }
-      }(),
-    ]);
-
+      }
+    }
     _executePendingRequests();
   }
 
@@ -197,15 +128,12 @@ class YoutubeAccountController {
   static Future<void> _executePendingRequestsImmediate() async {
     final copy = Map<String, Future<void> Function()>.from(_pendingRequests);
     for (final e in copy.entries) {
-      e
-          .value()
-          .then((value) {
-            _pendingRequests.remove(e.key);
-            if (_pendingRequests.isEmpty) {
-              ConnectivityController.inst.removeOnConnectionRestored(_executePendingRequestsImmediate);
-            }
-          })
-          .catchError((_) {});
+      e.value().then((value) {
+        _pendingRequests.remove(e.key);
+        if (_pendingRequests.isEmpty) {
+          ConnectivityController.inst.removeOnConnectionRestored(_executePendingRequestsImmediate);
+        }
+      }).catchError((_) {});
     }
   }
 
@@ -228,13 +156,13 @@ class YoutubeAccountController {
         current.canAddMultiAccounts = true;
       } else {
         _showError(
-          '${lang.membershipYouNeedMembershipOfToAddMultipleAccounts(name1: '`${MembershipType.pookie.name}`', name2: '`${MembershipType.patootie.name}`')}. ${lang.yourCurrentMembershipIs(name: "`${userMembershipType.name}`")}',
+          '${lang.MEMBERSHIP_YOU_NEED_MEMBERSHIP_OF_TO_ADD_MULTIPLE_ACCOUNTS.replaceFirst('_NAME1_', '`${MembershipType.pookie.name}`').replaceFirst('_NAME2_', '`${MembershipType.patootie.name}`')}. ${lang.YOUR_CURRENT_MEMBERSHIP_IS.replaceFirst('_NAME_', "`${userMembershipType.name}`")}',
           manageSubscriptionButton: true,
         );
       }
     } else {
       canSignIn = true;
-      current.canAddMultiAccounts = userMembershipType == MembershipType.pookie || userMembershipType == MembershipType.patootie;
+      current.canAddMultiAccounts = false;
 
       // -- this was if we didnt allow sign in before membership
       // if (userMembershipType == MembershipType.cutie) {
@@ -242,7 +170,7 @@ class YoutubeAccountController {
       //   current.canAddMultiAccounts = false;
       // } else {
       // _showError(
-      //   "${lang.yourCurrentMembershipIs("`${userMembershipType.name}`")}",
+      //   "${lang.YOUR_CURRENT_MEMBERSHIP_IS.replaceFirst('_NAME_', "`${userMembershipType.name}`")}",
       //   manageSubscriptionButton: true,
       // );
       // }
@@ -250,10 +178,10 @@ class YoutubeAccountController {
     return canSignIn;
   }
 
-  static Future<UserChannelInfo?> _youtubeSignInButton({
+  static Future<ChannelInfoItem?> _youtubeSignInButton({
     required LoginPageConfiguration pageConfig,
     required bool forceSignIn,
-    required YoutiLoginProgressCallback onProgress,
+    required void Function(YoutiLoginProgress progress) onProgress,
   }) async {
     if (_checkCanSignIn()) {
       final signedInChannel = await YoutiAccountManager.signIn(
@@ -268,7 +196,7 @@ class YoutubeAccountController {
   }
 
   static void _showError(String msg, {Object? exception, bool manageSubscriptionButton = false, bool manageAccountButton = false, bool messageAsTitle = false}) {
-    String title = lang.error;
+    String title = lang.ERROR;
     if (exception != null) title += ': $exception';
 
     if (messageAsTitle) {
@@ -281,37 +209,32 @@ class YoutubeAccountController {
       message: msg,
       title: title,
       isError: true,
-      displayDuration: SnackDisplayDuration.long,
+      displaySeconds: 3,
       button: manageSubscriptionButton
-          ? SnackbarButton(
-              text: lang.manage,
-              function: const YoutubeManageSubscriptionPage().navigate,
+          ? (
+              lang.MANAGE,
+              const YoutubeManageSubscriptionPage().navigate,
             )
-          : manageAccountButton && !_isInsideAccountsPage()
-          ? SnackbarButton(
-              text: lang.manage,
-              function: const YoutubeAccountManagePage().navigate,
-            )
-          : null,
+          : manageAccountButton
+              ? (
+                  lang.SIGN_IN,
+                  const YoutubeAccountManagePage().navigate,
+                )
+              : null,
     );
   }
 
-  static bool _isInsideAccountsPage() {
-    final currentRoute = NamidaNavigator.inst.currentRoute;
-    return currentRoute != null && const YoutubeAccountManagePage().isSameRouteAs(currentRoute);
-  }
-
   static void _showInfo(String msg, {String? title}) {
-    snackyy(message: msg, title: title ?? '', displayDuration: SnackDisplayDuration.long);
+    snackyy(message: msg, title: title ?? '', displaySeconds: 3);
   }
 
-  static Future<UserChannelInfo?> signIn({required LoginPageConfiguration pageConfig, required bool forceSignIn}) async {
-    void onProgress(YoutiLoginProgress p, [AccountCookiesValidity? cookiesValidity]) {
+  static Future<ChannelInfoItem?> signIn({required LoginPageConfiguration pageConfig, required bool forceSignIn}) async {
+    void onProgress(YoutiLoginProgress p) {
       _signInProgress.value = p;
       if (p == YoutiLoginProgress.canceled) {
-        _showInfo(lang.signInCanceled);
+        _showInfo(lang.SIGN_IN_CANCELED);
       } else if (p == YoutiLoginProgress.failed) {
-        _showError("${lang.signInFailed}\nCookies validity: ${cookiesValidity?.name ?? "?"}", manageAccountButton: true);
+        _showError(lang.SIGN_IN_FAILED);
       }
     }
 
@@ -320,11 +243,11 @@ class YoutubeAccountController {
     return res;
   }
 
-  static void signOut({required UserChannelInfo userChannel}) {
+  static void signOut({required ChannelInfoItem userChannel}) {
     YoutiPie.cookies.signOut(userChannel);
   }
 
-  static void setAccountActive({required UserChannelInfo userChannel}) {
+  static void setAccountActive({required ChannelInfoItem userChannel}) {
     YoutiPie.cookies.setAccount(userChannel);
   }
 
@@ -351,68 +274,49 @@ class _CurrentMembership {
 
   Completer<String?>? redirectUrlCompleter;
 
-  /// the higher of both sources, a sign out or a lower tier lowers it.
-  void _updateGlobal() {
-    final patreon = userMembershipTypePatreon.value;
-    final supabase = userMembershipTypeSupabase.value;
-    final isSupabaseHigher = patreon == null || (supabase != null && supabase.index > patreon.index);
-    userMembershipTypeGlobal.value = isSupabaseHigher ? supabase : patreon;
-  }
-
-  bool _didCancelPatreonSignIn = false;
-
-  void cancelPatreonSignIn() {
-    _didCancelPatreonSignIn = true;
-    redirectUrlCompleter?.completeIfWasnt();
-  }
-
-  /// Returns whether account info was obtained.
-  Future<bool> claimPatreon({required LoginPageConfiguration pageConfig, required SignInDecision signIn}) async {
-    redirectUrlCompleter?.completeIfWasnt();
-    final completer = redirectUrlCompleter = Completer<String?>();
-    _didCancelPatreonSignIn = false;
-    final SupportTier? tier;
-    try {
-      tier = await NamicoSubscriptionManager.patreon.getUserSupportTier(
-        redirectUrlCompleter: completer,
-        pageConfig: pageConfig,
-        signIn: signIn,
-      );
-    } finally {
-      if (redirectUrlCompleter == completer) redirectUrlCompleter = null;
+  void _updateGlobal(MembershipType ms) {
+    final current = userMembershipTypeGlobal.value;
+    if (current == null || ms.index > current.index) {
+      userMembershipTypeGlobal.value = ms;
     }
+  }
+
+  Future<void> claimPatreon({required LoginPageConfiguration pageConfig, required SignInDecision signIn}) async {
+    redirectUrlCompleter?.completeIfWasnt();
+    redirectUrlCompleter = Completer<String?>();
+    final tier = await NamicoSubscriptionManager.patreon.getUserSupportTier(
+      redirectUrlCompleter: redirectUrlCompleter,
+      pageConfig: pageConfig,
+      signIn: signIn,
+    );
+    redirectUrlCompleter = null;
 
     if (tier == null) {
-      if (_didCancelPatreonSignIn) {
-        YoutubeAccountController._showInfo(lang.signInCanceled);
-      } else {
-        YoutubeAccountController._showError(lang.signInFailed);
-      }
-      return false;
+      YoutubeAccountController._showError(lang.FAILED);
+      return;
     }
 
     if (tier.ammountUSD == null) {
-      YoutubeAccountController._showError(lang.membershipNoSubscriptionsFoundForUser);
+      YoutubeAccountController._showError(lang.MEMBERSHIP_NO_SUBSCRIPTIONS_FOUND_FOR_USER);
       // -- do not return, assign info
     }
 
     userPatreonTier.value = tier;
     final ms = tier.toMembershipType();
     userMembershipTypePatreon.value = ms;
-    _updateGlobal();
-    return true;
+    _updateGlobal(ms);
   }
 
   Future<void> checkPatreon({bool showError = true}) async {
     final tier = await NamicoSubscriptionManager.patreon.getUserSupportTierWithoutLogin();
     if (tier == null) {
-      if (showError) YoutubeAccountController._showError(lang.membershipNoSubscriptionsFoundForUser);
+      if (showError) YoutubeAccountController._showError(lang.MEMBERSHIP_NO_SUBSCRIPTIONS_FOUND_FOR_USER);
       return;
     }
     userPatreonTier.value = tier;
     final ms = tier.toMembershipType();
     userMembershipTypePatreon.value = ms;
-    _updateGlobal();
+    _updateGlobal(ms);
   }
 
   void signOutPatreon() {
@@ -420,61 +324,32 @@ class _CurrentMembership {
     const ms = MembershipType.unknown;
     userPatreonTier.value = null;
     userMembershipTypePatreon.value = ms;
-    _updateGlobal();
-  }
-
-  void _assignSupabaseSub(SupabaseSub sub) {
-    userSupabaseSub.value = sub;
-    final ms = sub.toMembershipType();
-    userMembershipTypeSupabase.value = ms;
-    _updateGlobal();
+    _updateGlobal(ms);
   }
 
   Future<void> checkSupabase(String code, String email) async {
-    final deviceId = await NamidaDeviceInfo.fetchDeviceId();
+    final deviceId = NamidaDeviceInfo.deviceId;
     final sub = await NamicoSubscriptionManager.supabase.fetchUserValid(
       uuid: code,
       email: email,
       deviceId: deviceId,
     );
-    _assignSupabaseSub(sub);
-  }
-
-  void signOutSupabase() {
-    NamicoSubscriptionManager.cacheManager.deleteSupabaseCache();
-    const ms = MembershipType.unknown;
-    userSupabaseSub.value = null;
+    userSupabaseSub.value = sub;
+    final ms = sub.toMembershipType();
     userMembershipTypeSupabase.value = ms;
-    _updateGlobal();
+    _updateGlobal(ms);
   }
 
   Future<void> claimSupabase(String code, String email) async {
-    final deviceId = await NamidaDeviceInfo.fetchDeviceId();
+    final deviceId = NamidaDeviceInfo.deviceId;
     final sub = await NamicoSubscriptionManager.supabase.claimSubscription(
       uuid: code,
       email: email,
       deviceId: deviceId,
     );
-    _assignSupabaseSub(sub);
-  }
-
-  Future<void> requestSupabaseMove(String code, String email) async {
-    final deviceId = await NamidaDeviceInfo.fetchDeviceId();
-    await NamicoSubscriptionManager.supabase.requestMove(
-      uuid: code,
-      email: email,
-      deviceId: deviceId,
-    );
-  }
-
-  Future<void> confirmSupabaseMove(String code, String email, String moveCode) async {
-    final deviceId = await NamidaDeviceInfo.fetchDeviceId();
-    final sub = await NamicoSubscriptionManager.supabase.confirmMove(
-      uuid: code,
-      email: email,
-      deviceId: deviceId,
-      moveCode: moveCode,
-    );
-    _assignSupabaseSub(sub);
+    userSupabaseSub.value = sub;
+    final ms = sub.toMembershipType();
+    userMembershipTypeSupabase.value = ms;
+    _updateGlobal(ms);
   }
 }

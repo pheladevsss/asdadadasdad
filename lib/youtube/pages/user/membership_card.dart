@@ -4,7 +4,6 @@ import 'package:namico_subscription_manager/core/enum.dart';
 
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
-import 'package:namida/core/ntheme.dart';
 import 'package:namida/core/utils.dart';
 import 'package:namida/youtube/controller/youtube_account_controller.dart';
 
@@ -14,21 +13,22 @@ class MembershipCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final containerColor = context.theme.colorScheme.secondaryContainer;
     final brL = 10.0.multipliedRadius;
     final brM = 8.0.multipliedRadius;
-    return NDecoratedBox(
-      decoration: (colors) => BoxDecoration(
-        color: colors.secondaryContainer.withOpacityExt(0.2),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: containerColor.withValues(alpha: 0.2),
         borderRadius: BorderRadius.circular(brL),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-        child: NContainer(
+        child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
-          decoration: (colors) => BoxDecoration(
-            color: colors.secondaryContainer.withOpacityExt(0.5),
+          decoration: BoxDecoration(
+            color: containerColor.withValues(alpha: 0.5),
             border: Border.all(
-              color: colors.secondaryContainer,
+              color: containerColor,
             ),
             borderRadius: BorderRadius.circular(brM),
           ),
@@ -46,9 +46,9 @@ class MembershipCard extends StatelessWidget {
                     if (username != null && username.isNotEmpty) text += ' - $username';
                   }
 
-                  Widget child = NamidaText(
+                  Widget child = Text(
                     text,
-                    style: NText.large,
+                    style: context.textTheme.displayLarge,
                   );
 
                   if (userMembershipType == MembershipType.owner) {

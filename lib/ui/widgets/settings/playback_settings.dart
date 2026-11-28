@@ -3,35 +3,50 @@ import 'package:flutter/material.dart';
 import 'package:audio_service/audio_service.dart';
 
 import 'package:namida/base/setting_subpage_provider.dart';
-import 'package:namida/class/eggs_data.dart';
 import 'package:namida/class/replay_gain_data.dart';
 import 'package:namida/class/track.dart';
-import 'package:namida/controller/audio_output_controller.dart';
 import 'package:namida/controller/navigator_controller.dart';
 import 'package:namida/controller/player_controller.dart';
-import 'package:namida/controller/playlist_controller.dart';
-import 'package:namida/controller/rhythm_controller.dart';
 import 'package:namida/controller/settings_controller.dart';
 import 'package:namida/controller/video_controller.dart';
-import 'package:namida/controller/wakelock_controller.dart';
 import 'package:namida/core/constants.dart';
-import 'package:namida/core/dimensions.dart';
 import 'package:namida/core/enums.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/functions.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
 import 'package:namida/core/namida_converter_ext.dart';
-import 'package:namida/core/ntheme.dart';
 import 'package:namida/core/translations/language.dart';
 import 'package:namida/core/utils.dart';
-import 'package:namida/ui/widgets/circular_percentages.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
-import 'package:namida/ui/widgets/disabled_by_pill.dart';
-import 'package:namida/ui/widgets/reorderable_active_items_list.dart';
 import 'package:namida/ui/widgets/settings_card.dart';
 import 'package:namida/youtube/class/youtube_id.dart';
 import 'package:namida/youtube/controller/youtube_info_controller.dart';
-import 'package:namida/youtube/controller/youtube_playlist_controller.dart';
+
+enum _PlaybackSettingsKeys {
+  enableVideoPlayback,
+  videoSource,
+  videoQuality,
+  localVideoMatching,
+  keepScreenAwake,
+  displayFavButtonInNotif,
+  displayArtworkOnLockscreen,
+  killPlayerAfterDismissing,
+  onNotificationTap,
+  dismissibleMiniplayer,
+  replayGain,
+  skipSilence,
+  crossfade,
+  fadeEffectOnPlayPause,
+  autoPlayOnNextPrev,
+  infinityQueue,
+  onVolume0,
+  onInterruption,
+  jumpToFirstTrackAfterFinishing,
+  previousButtonReplays,
+  seekDuration,
+  minimumTrackDurToRestoreLastPosition,
+  countListenAfter,
+}
 
 class PlaybackSettings extends SettingSubpageProvider {
   final bool isInDialog;
@@ -41,1591 +56,815 @@ class PlaybackSettings extends SettingSubpageProvider {
   SettingSubpageEnum get settingPage => SettingSubpageEnum.playback;
 
   @override
-  List<List<SettingEntry>> get sections => _sections;
-
-  static final replayGain = SettingCustom(
-    title: () => lang.normalizeAudio,
-    aliases: () => [lang.normalizeAudioSubtitle],
-    keys: [settings.player.replayGainType],
-    onReset: _applyReplayGainType,
-    tile: (args) => _ReplayGainTile(
-      bgColor: args.bgColor,
-    ),
-  );
-
-  static final autoPlayOnNextPrev = SettingToggle(
-    settings.player.playOnNextPrev,
-    leading: const StackedIcon(
-      baseIcon: Broken.play,
-      secondaryIcon: Broken.record,
-    ),
-    title: () => lang.playAfterNextPrev,
-  );
-
-  static final infinityQueueOnNextPrev = SettingToggle(
-    settings.player.infiniyQueueOnNextPrevious,
-    icon: Broken.repeat,
-    title: () => lang.infinityQueueOnNextPrev,
-    subtitle: () => lang.infinityQueueOnNextPrevSubtitle,
-  );
-
-  static final jumpToFirstTrackAfterFinishing = SettingToggle(
-    settings.player.jumpToFirstTrackAfterFinishingQueue,
-    icon: Broken.rotate_left,
-    title: () => lang.jumpToFirstTrackAfterQueueFinish,
-  );
-
-  static final previousButtonReplays = SettingToggle(
-    settings.previousButtonReplays,
-    leading: const StackedIcon(
-      baseIcon: Broken.previous,
-      secondaryIcon: Broken.rotate_left,
-      secondaryIconSize: 12.0,
-    ),
-    title: () => lang.previousButtonReplays,
-    subtitle: () => lang.previousButtonReplaysSubtitle,
-  );
-
-  static final _sections = <List<SettingEntry>>[
-    [
-      SettingToggle(
-        settings.enableVideoPlayback,
-        icon: Broken.video,
-        title: () => lang.enableVideoPlayback,
-        onChanged: (isEnabled) => VideoController.inst.onVideoPlaybackToggled(isEnabled),
-      ),
-      SettingChoice(
-        settings.videoPlaybackSource,
-        values: VideoPlaybackSource.values,
-        valueToText: (e) => e.toText(),
-        valueToSubtitle: (e) => e.toSubtitle(),
-        icon: Broken.scroll,
-        title: () => lang.videoPlaybackSource,
-        enabledWhen: _isVideoPlaybackEnabled,
-      ),
-      SettingCustom(
-        title: () => lang.videoQuality,
-        keys: [settings.youtubeVideoQualities],
-        tile: (args) => _VideoQualityTile(
-          bgColor: args.bgColor,
-        ),
-      ),
-      SettingCustom(
-        title: () => lang.localVideoMatching,
-        aliases: () => [lang.matchingType, lang.sameDirectoryOnly],
-        keys: [settings.localVideoMatchingType, settings.localVideoMatchingCheckSameDir],
-        tile: (args) => _LocalVideoMatchingTile(
-          bgColor: args.bgColor,
-        ),
-      ),
-    ],
-    [
-      SettingChoice(
-        settings.wakelockMode,
-        values: WakelockMode.values,
-        valueToText: (e) => e.toText(),
-        icon: Broken.external_drive,
-        title: () => lang.keepScreenAwakeWhen,
-        isValueInSubtitle: true,
-        onChanged: (_) => WakelockController.inst.onSettingChanged(),
-      ),
-      SettingCustom(
-        availability: const NamidaFeaturesAvailablityGroup(items: [NamidaFeaturesAvailablity.android, NamidaFeaturesAvailablity.ios, NamidaFeaturesAvailablity.macos]),
-        title: () => lang.notificationButtons,
-        keys: [
-          settings.notificationButtons, settings.notificationButtonsPlaylist, settings.notificationButtonsYTPlaylist, //
-          settings.nowPlayingSeekBackward, settings.nowPlayingSeekForward, //
-        ],
-        tile: (args) {
-          if (NamidaFeaturesVisibility.nowPlayingSeekButtons) return _NowPlayingButtonsTile(bgColor: args.bgColor);
-          return _NotificationButtonsTile(bgColor: args.bgColor);
-        },
-      ),
-      SettingToggle(
-        settings.player.lockscreenArtwork,
-        availability: NamidaFeaturesAvailablity.android12and_below,
-        leading: const StackedIcon(
-          baseIcon: Broken.gallery,
-          secondaryIcon: Broken.lock_circle,
-        ),
-        title: () => lang.displayArtworkOnLockscreen,
-        onChanged: (isEnabled) => AudioService.setLockScreenArtwork(isEnabled).then((_) => Player.inst.refreshNotification()),
-      ),
-      SettingChoice(
-        settings.player.killAfterDismissingApp,
-        availability: const NamidaFeaturesAvailablityGroup(
-          items: [NamidaFeaturesAvailablity.android, NamidaFeaturesAvailablity.windows, NamidaFeaturesAvailablity.linux, NamidaFeaturesAvailablity.macos],
-        ),
-        values: KillAppMode.values,
-        valueToText: (e) => e.toText(),
-        icon: Broken.forbidden_2,
-        title: () => lang.killPlayerAfterDismissingApp,
-      ),
-      SettingChoice(
-        settings.onNotificationTapAction,
-        availability: NamidaFeaturesAvailablity.android,
-        values: NotificationTapAction.values,
-        valueToText: (e) => e.toText(),
-        icon: Broken.card,
-        title: () => lang.onNotificationTap,
-      ),
-      SettingToggle(
-        settings.dismissibleMiniplayer,
-        icon: Broken.sidebar_bottom,
-        title: () => lang.dismissibleMiniplayer,
-        enabledWhen: () => !Dimensions.inst.miniplayerIsWideScreen,
-      ),
-    ],
-    [
-      SettingCustom(
-        title: () => lang.soundControl,
-        aliases: () => [
-          lang.outputDevice, lang.bitPerfect, lang.usbDirect, lang.exclusiveMode, lang.signalPath, lang.equalizer, lang.preamp, //
-          lang.speed, lang.pitch, lang.volume, lang.loudnessEnhancer, lang.monoAudio, //
-        ],
-        tile: (args) => _SoundControlTile(
-          bgColor: args.bgColor,
-        ),
-      ),
-      replayGain,
-      SettingToggle(
-        settings.player.skipSilenceEnabled,
-        availability: const NamidaFeaturesAvailablityGroup(items: [NamidaFeaturesAvailablity.android, NamidaFeaturesAvailablity.linux]),
-        icon: Broken.forward,
-        title: () => lang.skipSilence,
-        onChanged: (isEnabled) => Player.inst.setSkipSilenceEnabled(isEnabled),
-      ),
-      SettingToggle(
-        settings.player.enableGaplessPlayback,
-        icon: Broken.blend_2,
-        title: () => "${lang.gaplessPlayback} (${lang.beta})",
-        onChanged: (_) => Player.inst.resetGaplessPlaybackData(),
-      ),
-      SettingCustom(
-        title: () => lang.enableCrossfadeEffect,
-        keys: [settings.player.enableCrossFade],
-        tile: (args) => _ForcedOffToggleGroupTile(
-          args: args,
-          option: AudioOutputForcedOff.crossfade,
-          setting: settings.player.enableCrossFade,
-          leading: const StackedIcon(
-            baseIcon: Broken.play,
-            secondaryIcon: Broken.recovery_convert,
-          ),
-          title: lang.enableCrossfadeEffect,
-          onToggle: _onCrossfadeToggle,
-        ),
-        children: [
-          SettingWheel(
-            settings.player.crossFadeDurationMS,
-            icon: Broken.blend_2,
-            title: () => lang.crossfadeDuration,
-            min: 100,
-            max: 10000,
-            stepper: 100,
-            valueToText: (ms) => ms >= 1000 ? "${ms / 1000}s" : "${ms}ms",
-            enabledWhen: _isCrossfadeEnabled,
-          ),
-          SettingCustom(
-            title: () => lang.crossfadeTriggerSeconds(seconds: settings.player.crossFadeAutoTriggerSeconds.value),
-            keys: [settings.player.crossFadeAutoTriggerSeconds],
-            tile: (args) => _CrossfadeTriggerTile(
-              bgColor: args.bgColor,
-            ),
-          ),
-          SettingCustom(
-            title: () => lang.style,
-            aliases: () => [lang.smart, lang.beatMatching],
-            keys: [settings.player.crossfadeMode],
-            onReset: () => Player.inst.refreshCrossfadeTransition(),
-            tile: (args) => _CrossfadeModeTile(
-              bgColor: args.bgColor,
-            ),
-          ),
-        ],
-      ),
-      SettingCustom(
-        title: () => lang.enableFadeEffectOnPlayPause,
-        keys: [settings.player.enableVolumeFadeOnPlayPause],
-        onReset: _applyPlayerVolume,
-        tile: (args) => _ForcedOffToggleGroupTile(
-          args: args,
-          option: AudioOutputForcedOff.fadeOnPlayPause,
-          setting: settings.player.enableVolumeFadeOnPlayPause,
-          leading: const StackedIcon(
-            baseIcon: Broken.play,
-            secondaryIcon: Broken.pause,
-          ),
-          title: lang.enableFadeEffectOnPlayPause,
-          onToggle: _onFadeOnPlayPauseToggle,
-        ),
-        children: [
-          SettingWheel(
-            settings.player.playFadeDurInMilli,
-            icon: Broken.play,
-            title: () => lang.playFadeDuration,
-            min: 100,
-            max: 2000,
-            stepper: 50,
-            valueToText: (ms) => "${ms}ms",
-            enabledWhen: _isFadeOnPlayPauseEnabled,
-          ),
-          SettingWheel(
-            settings.player.pauseFadeDurInMilli,
-            icon: Broken.pause,
-            title: () => lang.pauseFadeDuration,
-            min: 100,
-            max: 2000,
-            stepper: 50,
-            valueToText: (ms) => "${ms}ms",
-            enabledWhen: _isFadeOnPlayPauseEnabled,
-          ),
-        ],
-      ),
-    ],
-    [
-      autoPlayOnNextPrev,
-      infinityQueueOnNextPrev,
-      SettingToggle(
-        settings.player.skipExplicitTracks,
-        leading: const StackedIcon(
-          baseIcon: Broken.forward,
-          secondaryIcon: Icons.explicit_rounded,
-        ),
-        title: () => lang.skipExplicitTracks,
-      ),
-      SettingExpansion(
-        icon: Broken.volume_slash,
-        title: () => lang.onVolumeZero,
-        children: [
-          SettingToggle(
-            settings.player.pauseOnVolume0,
-            icon: Broken.pause_circle,
-            title: () => lang.pausePlayback,
-          ),
-          SettingCustom(
-            title: () => lang.resumeIfWasPausedByVolume,
-            keys: [settings.player.volume0ResumeThresholdMin],
-            tile: (args) => _ResumeThresholdTile(
-              bgColor: args.bgColor,
-              setting: settings.player.volume0ResumeThresholdMin,
-              max: 60,
-              icon: Broken.play_circle,
-              alwaysText: lang.resumeIfWasPausedByVolume,
-            ),
-          ),
-        ],
-      ),
-      SettingCustom(
-        title: () => lang.longPressAction,
-        aliases: () => [lang.speed],
-        keys: [settings.player.longPressSpeed],
-        tile: (args) => _LongPressSpeedTile(
-          bgColor: args.bgColor,
-        ),
-      ),
-      SettingExpansion(
-        availability: NamidaFeaturesAvailablityGroup.mobile,
-        icon: Broken.notification_bing,
-        title: () => lang.onInterruption,
-        children: [
-          ...InterruptionType.values.map(
-            (type) => SettingCustom(
-              title: () => type.toText(),
-              aliases: () => [lang.duckAudio],
-              keys: [settings.player.onInterrupted],
-              tile: (args) => _InterruptionActionTile(
-                type: type,
-                bgColor: args.bgColor,
-              ),
-            ),
-          ),
-          SettingCustom(
-            title: () => lang.resumeIfWasInterrupted,
-            keys: [settings.player.interruptionResumeThresholdMin],
-            tile: (args) => _InterruptionResumeTile(
-              bgColor: args.bgColor,
-            ),
-          ),
-        ],
-      ),
-      SettingExpansion(
-        availability: NamidaFeaturesAvailablityGroup.mobile,
-        icon: Broken.electricity,
-        title: () => lang.onDeviceConnect,
-        children: [
-          SettingCustom(
-            title: () => lang.wiredDevice,
-            keys: [settings.player.connectWiredResumeThresholdMin],
-            tile: (args) => _ResumeThresholdTile(
-              bgColor: args.bgColor,
-              setting: settings.player.connectWiredResumeThresholdMin,
-              max: 120,
-              leading: const StackedIcon(
-                baseIcon: Broken.headphones,
-                secondaryIcon: Broken.play_circle,
-                secondaryIconSize: 13.0,
-              ),
-              title: lang.wiredDevice,
-              alwaysText: lang.resumeIfWasPausedByDeviceDisconnect,
-            ),
-          ),
-          SettingCustom(
-            title: () => lang.wirelessDevice,
-            keys: [settings.player.connectWirelessResumeThresholdMin],
-            tile: (args) => _ResumeThresholdTile(
-              bgColor: args.bgColor,
-              setting: settings.player.connectWirelessResumeThresholdMin,
-              max: 120,
-              leading: const StackedIcon(
-                baseIcon: Broken.airpods,
-                secondaryIcon: Broken.play_circle,
-                secondaryIconSize: 13.0,
-              ),
-              title: lang.wirelessDevice,
-              alwaysText: lang.resumeIfWasPausedByDeviceDisconnect,
-            ),
-          ),
-        ],
-      ),
-    ],
-    [
-      jumpToFirstTrackAfterFinishing,
-      previousButtonReplays,
-      SettingToggle(
-        settings.skipButtonsJumpChapters,
-        icon: Broken.arrow_square_right,
-        title: () => lang.skipButtonsJumpChapters,
-        aliases: () => [lang.chapters],
-      ),
-      SettingCustom(
-        title: () => lang.seekDuration,
-        aliases: () => [lang.seekDurationInfo],
-        keys: [settings.player.isSeekDurationPercentage, settings.player.seekDurationInPercentage, settings.player.seekDurationInSeconds],
-        tile: (args) => _SeekDurationTile(
-          bgColor: args.bgColor,
-        ),
-      ),
-    ],
-    [
-      SettingWheel(
-        settings.player.minTrackDurationToRestoreLastPosInMinutes,
-        icon: Broken.refresh_left_square,
-        title: () => lang.minTrackDurationToRestoreLastPosition,
-        max: 120,
-        extraValue: true,
-        valueToText: (minutes) => minutes == 0
-            ? lang.alwaysRestore
-            : minutes <= -1
-            ? lang.dontRestorePosition
-            : "${minutes}m",
-      ),
-      SettingCustom(
-        title: () => lang.minValueToCountTrackListen,
-        keys: [settings.isTrackPlayedSecondsCount, settings.isTrackPlayedPercentageCount],
-        tile: (args) => _CountListenAfterTile(
-          bgColor: args.bgColor,
-        ),
-      ),
-    ],
-  ];
-
-  static bool _isVideoPlaybackEnabled() => settings.enableVideoPlayback.valueR;
-
-  static bool _isCrossfadeEnabled() => settings.player.enableCrossFade.valueR;
-
-  static bool _isFadeOnPlayPauseEnabled() => settings.player.enableVolumeFadeOnPlayPause.valueR;
-
-  static void _onCrossfadeToggle(bool isEnabled) {
-    if (isEnabled) {
-      SussyBaka.monetize(unlockable: EggUnlockable.crossfade, onEnable: () => settings.player.enableCrossFade.save(true));
-    } else {
-      settings.player.enableCrossFade.save(false);
-    }
-  }
-
-  static void _onFadeOnPlayPauseToggle(bool isEnabled) {
-    settings.player.enableVolumeFadeOnPlayPause.save(isEnabled);
-    _applyPlayerVolume();
-  }
-
-  static void _applyPlayerVolume() => Player.inst.setVolume(Player.inst.userPlayerVolumeForItem);
-
-  static Future<void> _applyReplayGainType() async {
-    final type = settings.player.replayGainType.value;
-
-    // -- safer to disable all first
-    Player.inst.loudnessEnhancerExtended?.setTargetGainTrack(0);
-    Player.inst.loudnessEnhancerExtended?.refreshEnabled();
-    Player.inst.setReplayGainLinearVolume(1.0);
-
-    if (!type.isAnyEnabled) return;
-
-    double? vol;
-    final currentItem = Player.inst.currentItem.value;
-    if (currentItem is Track) {
-      final gainData = currentItem.toTrackExt().gainData;
-      if (type.isLoudnessEnhancerEnabled) {
-        final gainToUse = gainData?.gainToUse;
-        if (gainToUse != null) Player.inst.loudnessEnhancerExtended?.setTargetGainTrack(gainToUse);
-      } else if (type.isVolumeEnabled) {
-        vol = gainData?.calculateGainAsVolume();
-      }
-    } else if (currentItem is YoutubeID) {
-      final streamsResult = await YoutubeInfoController.video.fetchVideoStreamsCache(currentItem.id);
-      final loudnessDb = streamsResult?.loudnessDBData?.loudnessDb;
-      if (loudnessDb != null) {
-        if (type.isLoudnessEnhancerEnabled) {
-          Player.inst.loudnessEnhancerExtended?.setTargetGainTrack(-loudnessDb.toDouble());
-        } else if (type.isVolumeEnabled) {
-          vol = ReplayGainData.convertGainToVolume(gain: -loudnessDb.toDouble());
-        }
-      }
-    }
-    vol ??= ReplayGainData.kDefaultFallbackVolume;
-    Player.inst.setReplayGainLinearVolume(vol);
-  }
-
-  // Widget _getInternalPlayerWidget() {
-  //   return getItemWrapper(
-  //     key: _PlaybackSettingsKeys.internalPlayer,
-  //     child: ObxO(
-  //       rx: settings.player.internalPlayer,
-  //       builder: (context, pl) {
-  //         String playerTitle = pl.name;
-  //         if (pl == InternalPlayerType.auto) {
-  //           final platformDefaultPlayer = InternalPlayerType.platformDefault;
-  //           playerTitle = '$playerTitle (${platformDefaultPlayer.name})';
-  //         }
-
-  //         return CustomListTile(
-  //           bgColor: getBgColor(_PlaybackSettingsKeys.internalPlayer),
-  //           title: 'Internal Player: $playerTitle',
-  //           // subtitle: pl.getInfoForAndroid(),
-  //           icon: Broken.cpu,
-  //           onTap: () {
-  //             void tileOnTap(InternalPlayerType val) async {
-  //               if (val == settings.player.internalPlayer.value) return;
-  //               settings.player.internalPlayer.save(val);
-  //             }
-
-  //             NamidaNavigator.inst.navigateDialog(
-  //               dialog: CustomBlurryDialog(
-  //                 title: "Internal Player",
-  //                 actions: [
-  //                   IconButton(
-  //                     onPressed: () => tileOnTap(InternalPlayerType.auto),
-  //                     icon: const Icon(Broken.refresh),
-  //                   ),
-  //                   const DoneButton(),
-  //                 ],
-  //                 child: ObxO(
-  //                   rx: settings.player.internalPlayer,
-  //                   builder: (context, pl) {
-  //                     return SuperSmoothListView(
-  //                       padding: EdgeInsets.zero,
-  //                       shrinkWrap: true,
-  //                       children: [
-  //                         ...InternalPlayerType.getAvailableForCurrentPlatform().map(
-  //                           (e) => Padding(
-  //                             padding: const EdgeInsets.only(bottom: 12.0),
-  //                             child: ListTileWithCheckMark(
-  //                               active: pl == e,
-  //                               title: e.name,
-  //                               subtitle: e.getInfoForAndroid(),
-  //                               onTap: () => tileOnTap(e),
-  //                             ),
-  //                           ),
-  //                         ),
-  //                       ],
-  //                     );
-  //                   },
-  //                 ),
-  //               ),
-  //             );
-  //           },
-  //         );
-  //       },
-  //     ),
-  //   );
-  // }
+  Map<Enum, List<String>> get lookupMap => {
+        _PlaybackSettingsKeys.enableVideoPlayback: [lang.ENABLE_VIDEO_PLAYBACK],
+        _PlaybackSettingsKeys.videoSource: [lang.VIDEO_PLAYBACK_SOURCE],
+        _PlaybackSettingsKeys.videoQuality: [lang.VIDEO_QUALITY],
+        _PlaybackSettingsKeys.localVideoMatching: [lang.LOCAL_VIDEO_MATCHING],
+        _PlaybackSettingsKeys.keepScreenAwake: [lang.KEEP_SCREEN_AWAKE_WHEN],
+        _PlaybackSettingsKeys.displayFavButtonInNotif: [lang.DISPLAY_FAV_BUTTON_IN_NOTIFICATION],
+        _PlaybackSettingsKeys.displayArtworkOnLockscreen: [lang.DISPLAY_ARTWORK_ON_LOCKSCREEN],
+        _PlaybackSettingsKeys.killPlayerAfterDismissing: [lang.KILL_PLAYER_AFTER_DISMISSING_APP],
+        _PlaybackSettingsKeys.onNotificationTap: [lang.ON_NOTIFICATION_TAP],
+        _PlaybackSettingsKeys.dismissibleMiniplayer: [lang.DISMISSIBLE_MINIPLAYER],
+        _PlaybackSettingsKeys.replayGain: [lang.NORMALIZE_AUDIO, lang.NORMALIZE_AUDIO_SUBTITLE],
+        _PlaybackSettingsKeys.skipSilence: [lang.SKIP_SILENCE],
+        _PlaybackSettingsKeys.crossfade: [lang.ENABLE_CROSSFADE_EFFECT, lang.CROSSFADE_DURATION, lang.CROSSFADE_TRIGGER_SECONDS],
+        _PlaybackSettingsKeys.fadeEffectOnPlayPause: [lang.ENABLE_FADE_EFFECT_ON_PLAY_PAUSE, lang.PLAY_FADE_DURATION, lang.PAUSE_FADE_DURATION],
+        _PlaybackSettingsKeys.autoPlayOnNextPrev: [lang.PLAY_AFTER_NEXT_PREV],
+        _PlaybackSettingsKeys.infinityQueue: [lang.INFINITY_QUEUE_ON_NEXT_PREV, lang.INFINITY_QUEUE_ON_NEXT_PREV_SUBTITLE],
+        _PlaybackSettingsKeys.onVolume0: [lang.ON_VOLUME_ZERO],
+        _PlaybackSettingsKeys.onInterruption: [lang.ON_INTERRUPTION],
+        _PlaybackSettingsKeys.jumpToFirstTrackAfterFinishing: [lang.JUMP_TO_FIRST_TRACK_AFTER_QUEUE_FINISH],
+        _PlaybackSettingsKeys.previousButtonReplays: [lang.PREVIOUS_BUTTON_REPLAYS, lang.PREVIOUS_BUTTON_REPLAYS_SUBTITLE],
+        _PlaybackSettingsKeys.seekDuration: [lang.SEEK_DURATION, lang.SEEK_DURATION_INFO],
+        _PlaybackSettingsKeys.minimumTrackDurToRestoreLastPosition: [lang.MIN_TRACK_DURATION_TO_RESTORE_LAST_POSITION],
+        _PlaybackSettingsKeys.countListenAfter: [lang.MIN_VALUE_TO_COUNT_TRACK_LISTEN],
+      };
 
   @override
   Widget build(BuildContext context) {
-    final sectionsColumn = SettingSectionsColumn(
-      page: this,
-    );
-    return SettingsCard(
-      title: lang.playbackSetting,
-      subtitle: isInDialog ? null : lang.playbackSettingSubtitle,
-      icon: Broken.play_cricle,
-      trailing: const SizedBox(
-        height: 48.0,
-        child: VideosExtractingPercentage(),
+    final children = <Widget>[
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.enableVideoPlayback,
+        child: Obx(
+          (context) => CustomSwitchListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.enableVideoPlayback),
+            title: lang.ENABLE_VIDEO_PLAYBACK,
+            icon: Broken.video,
+            value: settings.enableVideoPlayback.valueR,
+            onChanged: (p0) async => await VideoController.inst.toggleVideoPlayback(),
+          ),
+        ),
       ),
-      child: isInDialog
-          ? SizedBox(
-              height: context.height * 0.7,
-              width: context.width,
-              child: SmoothSingleChildScrollView(
-                child: sectionsColumn,
-              ),
-            )
-          : sectionsColumn,
-    );
-  }
-}
-
-class _VideoQualityTile extends StatelessWidget {
-  final Color? bgColor;
-
-  const _VideoQualityTile({required this.bgColor});
-
-  void _onQualityTap(String quality) {
-    if (settings.youtubeVideoQualities.value.contains(quality)) {
-      if (settings.youtubeVideoQualities.value.length == 1) {
-        showMinimumItemsSnack(1);
-      } else {
-        settings.youtubeVideoQualities.update((list) => list.remove(quality));
-      }
-    } else {
-      settings.youtubeVideoQualities.update((list) => list.addNoDuplicates(quality));
-    }
-    // sorts and saves dec
-    settings.youtubeVideoQualities.update((list) => list.sortByReverse((e) => kStockVideoQualities.indexOf(e)));
-  }
-
-  void _showDialog(TextStyle textStyle) {
-    NamidaNavigator.inst.navigateDialog(
-      dialog: CustomBlurryDialog(
-        title: lang.videoQuality,
-        actions: const [
-          // IconButton(
-          //   onPressed: () => tileOnTap(0),
-          //   icon: const Icon(Broken.refresh),
-          // ),
-          DoneButton(),
-        ],
-        child: DefaultTextStyle(
-          style: textStyle,
-          child: Column(
-            children: [
-              Text(lang.videoQualitySubtitle),
-              const SizedBox(
-                height: 12.0,
-              ),
-              Text("${lang.note}: ${lang.videoQualitySubtitleNote}"),
-              const SizedBox(height: 18.0),
-              SizedBox(
-                width: namida.width,
-                height: namida.height * 0.4,
-                child: ObxO(
-                  rx: settings.youtubeVideoQualities,
-                  builder: (context, youtubeVideoQualities) => SuperSmoothListView(
-                    padding: EdgeInsets.zero,
-                    children: [
-                      ...kStockVideoQualities.map(
-                        (q) => Padding(
-                          padding: const EdgeInsets.all(3.0),
-                          child: ListTileWithCheckMark(
-                            icon: Broken.story,
-                            active: youtubeVideoQualities.contains(q),
-                            title: q,
-                            onTap: () => _onQualityTap(q),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.videoSource,
+        child: Obx(
+          (context) => CustomListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.videoSource),
+            enabled: settings.enableVideoPlayback.valueR,
+            title: lang.VIDEO_PLAYBACK_SOURCE,
+            icon: Broken.scroll,
+            trailingText: settings.videoPlaybackSource.valueR.toText(),
+            onTap: () {
+              void tileOnTap(VideoPlaybackSource val) => settings.save(videoPlaybackSource: val);
+              NamidaNavigator.inst.navigateDialog(
+                dialog: CustomBlurryDialog(
+                  title: lang.VIDEO_PLAYBACK_SOURCE,
+                  actions: [
+                    IconButton(
+                      onPressed: () => tileOnTap(VideoPlaybackSource.auto),
+                      icon: const Icon(Broken.refresh),
+                    ),
+                    const DoneButton(),
+                  ],
+                  child: ObxO(
+                    rx: settings.videoPlaybackSource,
+                    builder: (context, videoPlaybackSource) => ListView(
+                      padding: EdgeInsets.zero,
+                      shrinkWrap: true,
+                      children: [
+                        ...VideoPlaybackSource.values.map(
+                          (e) => Padding(
+                            padding: const EdgeInsets.only(bottom: 12.0),
+                            child: ListTileWithCheckMark(
+                              active: videoPlaybackSource == e,
+                              title: e.toText(),
+                              subtitle: e.toSubtitle() ?? '',
+                              onTap: () => tileOnTap(e),
+                            ),
                           ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.videoQuality,
+        child: Obx(
+          (context) => CustomListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.videoQuality),
+            enabled: settings.enableVideoPlayback.valueR,
+            title: lang.VIDEO_QUALITY,
+            icon: Broken.story,
+            trailingText: settings.youtubeVideoQualities.valueR.first,
+            onTap: () {
+              void tileOnTap(String val, int index) {
+                if (settings.youtubeVideoQualities.value.contains(val)) {
+                  if (settings.youtubeVideoQualities.length == 1) {
+                    showMinimumItemsSnack(1);
+                  } else {
+                    settings.removeFromList(youtubeVideoQualities1: val);
+                  }
+                } else {
+                  settings.save(youtubeVideoQualities: [val]);
+                }
+                // sorts and saves dec
+                settings.youtubeVideoQualities.sortByReverse((e) => kStockVideoQualities.indexOf(e));
+                settings.save(youtubeVideoQualities: settings.youtubeVideoQualities.value);
+              }
+
+              NamidaNavigator.inst.navigateDialog(
+                dialog: CustomBlurryDialog(
+                  title: lang.VIDEO_QUALITY,
+                  actions: const [
+                    // IconButton(
+                    //   onPressed: () => tileOnTap(0),
+                    //   icon: const Icon(Broken.refresh),
+                    // ),
+
+                    DoneButton(),
+                  ],
+                  child: DefaultTextStyle(
+                    style: context.textTheme.displaySmall!,
+                    child: Column(
+                      children: [
+                        Text(lang.VIDEO_QUALITY_SUBTITLE),
+                        const SizedBox(
+                          height: 12.0,
+                        ),
+                        Text("${lang.NOTE}: ${lang.VIDEO_QUALITY_SUBTITLE_NOTE}"),
+                        const SizedBox(height: 18.0),
+                        SizedBox(
+                          width: namida.width,
+                          height: namida.height * 0.4,
+                          child: ObxO(
+                            rx: settings.youtubeVideoQualities,
+                            builder: (context, youtubeVideoQualities) => ListView(
+                              padding: EdgeInsets.zero,
+                              children: [
+                                ...kStockVideoQualities.asMap().entries.map(
+                                      (e) => Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 4.0),
+                                        child: ListTileWithCheckMark(
+                                          icon: Broken.story,
+                                          active: youtubeVideoQualities.contains(e.value),
+                                          title: e.value,
+                                          onTap: () => tileOnTap(e.value, e.key),
+                                        ),
+                                      ),
+                                    ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.localVideoMatching,
+        child: Obx(
+          (context) => CustomListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.localVideoMatching),
+            enabled: settings.enableVideoPlayback.valueR,
+            icon: Broken.video_tick,
+            title: lang.LOCAL_VIDEO_MATCHING,
+            trailingText: settings.localVideoMatchingType.valueR.toText(),
+            onTap: () {
+              NamidaNavigator.inst.navigateDialog(
+                dialog: CustomBlurryDialog(
+                  title: lang.LOCAL_VIDEO_MATCHING,
+                  actions: const [
+                    DoneButton(),
+                  ],
+                  child: Column(
+                    children: [
+                      Obx(
+                        (context) => CustomListTile(
+                          icon: Broken.video_tick,
+                          title: lang.MATCHING_TYPE,
+                          trailingText: settings.localVideoMatchingType.valueR.toText(),
+                          onTap: () {
+                            final e = settings.localVideoMatchingType.value.nextElement(LocalVideoMatchingType.values);
+                            settings.save(localVideoMatchingType: e);
+                          },
+                        ),
+                      ),
+                      Obx(
+                        (context) => CustomSwitchListTile(
+                          icon: Broken.folder,
+                          title: lang.SAME_DIRECTORY_ONLY,
+                          value: settings.localVideoMatchingCheckSameDir.valueR,
+                          onChanged: (isTrue) => settings.save(localVideoMatchingCheckSameDir: !isTrue),
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final textStyle = NText.small.of(context);
-    return Obx(
-      (context) => CustomListTile(
-        bgColor: bgColor,
-        enabled: settings.enableVideoPlayback.valueR,
-        title: lang.videoQuality,
-        icon: Broken.story,
-        trailingText: settings.youtubeVideoQualities.valueR.first,
-        onTap: () => _showDialog(textStyle),
-      ),
-    );
-  }
-}
-
-class _LocalVideoMatchingTile extends StatelessWidget {
-  final Color? bgColor;
-
-  const _LocalVideoMatchingTile({required this.bgColor});
-
-  static Iterable<NamidaPopupItem> _getMatchingTypeItems() => LocalVideoMatchingType.values.map(
-    (e) => NamidaPopupItem(
-      icon: Broken.video_tick,
-      title: e.toText(),
-      selected: e == settings.localVideoMatchingType.value,
-      onTap: () {
-        settings.localVideoMatchingType.save(e);
-        NamidaNavigator.inst.popMenu();
-      },
-    ),
-  );
-
-  void _showDialog() {
-    NamidaNavigator.inst.navigateDialog(
-      dialog: CustomBlurryDialog(
-        title: lang.localVideoMatching,
-        actions: const [
-          DoneButton(),
-        ],
-        child: Column(
-          children: [
-            NamidaPopupWrapper(
-              childrenDefault: _getMatchingTypeItems,
-              childBuilder: (openMenu) => CustomListTile(
-                icon: Broken.video_tick,
-                title: lang.matchingType,
-                trailing: NamidaPopupWrapper(
-                  childrenDefault: _getMatchingTypeItems,
-                  child: Obx(
-                    (context) => NamidaText(
-                      settings.localVideoMatchingType.valueR.toText(),
-                      style: NText.medium,
-                      color: const NColors(.onSurface, opacity: 0.78),
-                      maxLines: 1,
-                    ),
-                  ),
-                ),
-                onTap: openMenu,
-              ),
-            ),
-            Obx(
-              (context) => CustomSwitchListTile(
-                icon: Broken.folder,
-                title: lang.sameDirectoryOnly,
-                value: settings.localVideoMatchingCheckSameDir.valueR,
-                onChanged: (isTrue) => settings.localVideoMatchingCheckSameDir.save(!isTrue),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Obx(
-      (context) {
-        final videosCountText = VideoController.inst.getLocalVideosCountTextR();
-        return CustomListTile(
-          bgColor: bgColor,
-          enabled: settings.enableVideoPlayback.valueR,
-          icon: Broken.video_tick,
-          title: lang.localVideoMatching,
-          subtitle: '${lang.videos}: $videosCountText',
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const LocalVideosRescanButton(),
-              const SizedBox(width: 8.0),
-              NamidaText(
-                settings.localVideoMatchingType.valueR.toText(),
-                style: NText.medium,
-                color: const NColors(.onSurface, opacity: 0.78),
-                maxLines: 1,
-              ),
-            ],
-          ),
-          onTap: _showDialog,
-        );
-      },
-    );
-  }
-}
-
-class LocalVideosRescanButton extends StatelessWidget {
-  final EdgeInsetsGeometry? padding;
-
-  const LocalVideosRescanButton({super.key, this.padding});
-
-  static Future<void> _rescan() async {
-    await VideoController.inst.rescanLocalVideosPaths();
-    snackyy(title: lang.done, message: lang.finishedUpdatingLibrary);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return NamidaIconButton(
-      icon: Broken.refresh,
-      iconSize: 20.0,
-      padding: padding,
-      tooltip: () => lang.rescanVideos,
-      onPressed: _rescan,
-    );
-  }
-}
-
-class _NotificationButtonsTile extends StatelessWidget {
-  final Color? bgColor;
-
-  const _NotificationButtonsTile({required this.bgColor});
-
-  @override
-  Widget build(BuildContext context) {
-    return ObxO(
-      rx: settings.notificationButtons,
-      builder: (context, notificationButtons) => CustomListTile(
-        bgColor: bgColor,
-        icon: Broken.notification_bing,
-        title: lang.notificationButtons,
-        subtitle: notificationButtons.map((e) => e.toText()).join(', '),
-        trailing: const Icon(
-          Broken.arrow_right_3,
-          size: 18.0,
-        ),
-        onTap: () => NamidaNavigator.inst.navigateDialog(
-          scale: 1.0,
-          dialog: CustomBlurryDialog(
-            title: "${lang.notificationButtons} (${lang.reorderable})",
-            actions: const [
-              DoneButton(),
-            ],
-            child: SizedBox(
-              width: namida.width,
-              height: namida.height * 0.5,
-              child: const _NotificationButtonsEditor(),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SoundControlTile extends StatelessWidget {
-  final Color? bgColor;
-
-  const _SoundControlTile({required this.bgColor});
-
-  @override
-  Widget build(BuildContext context) {
-    final subtitle = [lang.outputDevice, lang.bitPerfect, lang.equalizer, lang.speed, lang.pitch].join(', ');
-    return CustomListTile(
-      bgColor: bgColor,
-      icon: Broken.sound,
-      title: lang.soundControl,
-      subtitle: subtitle,
-      trailing: const Icon(
-        Broken.arrow_right_3,
-        size: 18.0,
-      ),
-      onTap: NamidaOnTaps.inst.openSoundControl,
-    );
-  }
-}
-
-class _ReplayGainTile extends StatelessWidget {
-  final Color? bgColor;
-
-  const _ReplayGainTile({required this.bgColor});
-
-  static void _onTypeTap(ReplayGainType e) {
-    NamidaNavigator.inst.popMenu();
-    settings.player.replayGainType.save(e);
-    PlaybackSettings._applyReplayGainType();
-  }
-
-  static Iterable<NamidaPopupItem> _getTypeItems() => ReplayGainType.valuesForPlatform.map(
-    (e) => NamidaPopupItem(
-      icon: Broken.airpods,
-      secondaryIcon: Broken.voice_cricle,
-      selected: e == settings.player.replayGainType.value,
-      title: e.toText(),
-      onTap: () => _onTypeTap(e),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    return NamidaPopupWrapper(
-      childrenDefault: _getTypeItems,
-      childBuilder: (openMenu) => CustomListTile(
-        bgColor: bgColor,
-        leading: const StackedIcon(
-          baseIcon: Broken.airpods,
-          secondaryIcon: Broken.voice_cricle,
-        ),
-        title: lang.normalizeAudio,
-        subtitle: lang.normalizeAudioSubtitle,
-        trailing: NamidaPopupWrapper(
-          childrenDefault: _getTypeItems,
-          child: ObxO(
-            rx: settings.player.replayGainType,
-            builder: (context, replayGainType) => NamidaText(
-              "${replayGainType.toText()}${replayGainType == ReplayGainType.platform_default ? '\n(${ReplayGainType.getPlatformDefault().toText()})' : ''}",
-              style: NText.medium,
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-        onTap: openMenu,
-      ),
-    );
-  }
-}
-
-class _ForcedOffToggleGroupTile extends StatelessWidget {
-  final SettingTileArgs args;
-  final AudioOutputForcedOff option;
-  final SettingsKey<bool> setting;
-  final Widget leading;
-  final String title;
-  final void Function(bool isEnabled) onToggle;
-
-  const _ForcedOffToggleGroupTile({
-    required this.args,
-    required this.option,
-    required this.setting,
-    required this.leading,
-    required this.title,
-    required this.onToggle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final page = args.page;
-    final isTargetWithin = page?.isTargetWithin(args.entry) == true;
-    final initiallyExpanded = setting.value || isTargetWithin;
-    final children = args.entry.children
-        .map(
-          (e) => SettingEntryTile(
-            entry: e,
-            page: page,
-          ),
-        )
-        .toFixedList();
-    return _ForcedOffWrapper(
-      option: option,
-      builder: (causePill) => NamidaExpansionTile(
-        bgColor: args.bgColor,
-        initiallyExpanded: initiallyExpanded,
-        expandedRx: setting,
-        onTap: () => onToggle(!setting.value),
-        leading: leading,
-        titleText: title,
-        subtitle: causePill,
-        trailingBuilder: (_) => ObxO(
-          rx: setting,
-          builder: (context, isEnabled) => CustomSwitch(
-            active: isEnabled,
-          ),
-        ),
-        children: children,
-      ),
-    );
-  }
-}
-
-class _CrossfadeTriggerTile extends StatelessWidget {
-  final Color? bgColor;
-
-  const _CrossfadeTriggerTile({required this.bgColor});
-
-  @override
-  Widget build(BuildContext context) {
-    return Obx(
-      (context) {
-        final gaplessEnabled = settings.player.enableGaplessPlayback.valueR;
-        final triggerSeconds = settings.player.crossFadeAutoTriggerSeconds.valueR;
-        final title = triggerSeconds == 0 ? lang.crossfadeTriggerSecondsDisabled : lang.crossfadeTriggerSeconds(seconds: triggerSeconds);
-        return AnimatedEnabled(
-          enabled: !gaplessEnabled,
-          child: CustomListTile(
-            bgColor: bgColor,
-            enabled: settings.player.enableCrossFade.valueR,
-            icon: Broken.blend,
-            title: title,
-            subtitleWidget: gaplessEnabled
-                ? DisabledByPill(
-                    icon: Broken.blend_2,
-                    title: lang.gaplessPlayback,
-                  )
-                : null,
-            trailing: NamidaWheelSlider(
-              max: 30,
-              initValue: triggerSeconds,
-              onValueChanged: settings.player.crossFadeAutoTriggerSeconds.save,
-              text: "${triggerSeconds}s",
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// 0 always resumes, -1 never, otherwise only when paused for less than that many minutes.
-class _ResumeThresholdTile extends StatelessWidget {
-  final Color? bgColor;
-  final SettingsKey<int> setting;
-  final int max;
-  final IconData? icon;
-  final Widget? leading;
-
-  /// the threshold goes in the subtitle when set, otherwise it's the title.
-  final String? title;
-  final String alwaysText;
-
-  const _ResumeThresholdTile({
-    required this.bgColor,
-    required this.setting,
-    required this.max,
-    this.icon,
-    this.leading,
-    this.title,
-    required this.alwaysText,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ObxO(
-      rx: setting,
-      builder: (context, minutes) {
-        final thresholdText = minutes == 0
-            ? alwaysText
-            : minutes <= -1
-            ? lang.dontResume
-            : lang.resumeIfWasPausedForLessThanNMin(number: minutes);
-        final valueText = minutes == 0
-            ? lang.always
-            : minutes <= -1
-            ? lang.never
-            : "${minutes}m";
-        final title = this.title;
-        return CustomListTile(
-          bgColor: bgColor,
-          icon: icon,
-          leading: leading,
-          title: title ?? thresholdText,
-          subtitle: title == null ? null : thresholdText,
-          trailing: NamidaWheelSlider(
-            max: max,
-            extraValue: true,
-            initValue: minutes,
-            onValueChanged: setting.save,
-            text: valueText,
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _LongPressSpeedTile extends StatelessWidget {
-  final Color? bgColor;
-
-  const _LongPressSpeedTile({required this.bgColor});
-
-  @override
-  Widget build(BuildContext context) {
-    return ObxO(
-      rx: settings.player.longPressSpeed,
-      builder: (context, longPressSpeed) {
-        final speedPercentage = (longPressSpeed * 100).round();
-        return CustomListTile(
-          bgColor: bgColor,
-          icon: Broken.forward,
-          title: '${lang.longPressAction}: ${lang.speed}',
-          trailing: NamidaWheelSlider(
-            initValue: speedPercentage,
-            max: 2 * 100,
-            onValueChanged: (val) => settings.player.longPressSpeed.save(val / 100),
-            text: "${longPressSpeed}x",
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _InterruptionActionTile extends StatelessWidget {
-  final InterruptionType type;
-  final Color? bgColor;
-
-  const _InterruptionActionTile({required this.type, required this.bgColor});
-
-  Iterable<NamidaPopupItem> _getActionItems() => InterruptionAction.values.map(
-    (action) => NamidaPopupItem(
-      icon: action.toIcon(),
-      title: action.toText(),
-      selected: action == settings.player.onInterrupted.value[type],
-      onTap: () => settings.player.onInterrupted.update((actions) => actions[type] = action),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    return NamidaPopupWrapper(
-      childrenDefault: _getActionItems,
-      childBuilder: (openMenu) => CustomListTile(
-        bgColor: bgColor,
-        icon: type.toIcon(),
-        title: type.toText(),
-        subtitle: type.toSubtitle(),
-        trailing: NamidaPopupWrapper(
-          childrenDefault: _getActionItems,
-          child: Obx(
-            (context) {
-              final actionInSetting = settings.player.onInterrupted.valueR[type] ?? InterruptionAction.pause;
-              return NamidaText(
-                actionInSetting.toText(),
-                style: NText.medium,
               );
             },
           ),
         ),
-        onTap: openMenu,
       ),
-    );
-  }
-}
-
-class _InterruptionResumeTile extends StatelessWidget {
-  final Color? bgColor;
-
-  const _InterruptionResumeTile({required this.bgColor});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const NamidaContainerDivider(
-          margin: EdgeInsets.symmetric(horizontal: 16.0),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.keepScreenAwake,
+        child: Obx(
+          (context) => CustomListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.keepScreenAwake),
+            title: '${lang.KEEP_SCREEN_AWAKE_WHEN}:',
+            subtitle: settings.wakelockMode.valueR.toText(),
+            icon: Broken.external_drive,
+            onTap: () {
+              final e = settings.wakelockMode.value.nextElement(WakelockMode.values);
+              settings.save(wakelockMode: e);
+            },
+          ),
         ),
-        const SizedBox(height: 6.0),
-        _ResumeThresholdTile(
-          bgColor: bgColor,
-          setting: settings.player.interruptionResumeThresholdMin,
-          max: 60,
-          icon: Broken.play_circle,
-          alwaysText: lang.resumeIfWasInterrupted,
-        ),
-      ],
-    );
-  }
-}
-
-class _SeekDurationTile extends StatelessWidget {
-  final Color? bgColor;
-
-  const _SeekDurationTile({required this.bgColor});
-
-  @override
-  Widget build(BuildContext context) {
-    return Obx(
-      (context) {
-        final isPercentage = settings.player.isSeekDurationPercentage.valueR;
-        final unitText = isPercentage ? lang.percentage : lang.seconds;
-        final slider = isPercentage
-            ? NamidaWheelSlider(
-                max: 50,
-                initValue: settings.player.seekDurationInPercentage.valueR,
-                onValueChanged: settings.player.seekDurationInPercentage.save,
-                text: "${settings.player.seekDurationInPercentage.valueR}%",
-              )
-            : NamidaWheelSlider(
-                max: 120,
-                initValue: settings.player.seekDurationInSeconds.valueR,
-                onValueChanged: settings.player.seekDurationInSeconds.save,
-                text: "${settings.player.seekDurationInSeconds.valueR}s",
-              );
-        return CustomListTile(
-          bgColor: bgColor,
-          icon: Broken.forward_5_seconds,
-          title: "${lang.seekDuration} ($unitText)",
-          subtitle: lang.seekDurationInfo,
-          onTap: () => settings.player.isSeekDurationPercentage.save(!isPercentage),
-          trailing: slider,
-        );
-      },
-    );
-  }
-}
-
-class _CountListenAfterTile extends StatelessWidget {
-  final Color? bgColor;
-
-  const _CountListenAfterTile({required this.bgColor});
-
-  void _showDialog() {
-    NamidaNavigator.inst.navigateDialog(
-      dialog: CustomBlurryDialog(
-        title: lang.choose,
-        actions: const [
-          DoneButton(),
-        ],
-        child: Column(
-          children: [
-            NamidaText(
-              lang.minValueToCountTrackListen,
-              style: NText.large,
+      ),
+      if (NamidaFeaturesVisibility.displayFavButtonInNotif)
+        getItemWrapper(
+          key: _PlaybackSettingsKeys.displayFavButtonInNotif,
+          child: Obx(
+            (context) => CustomSwitchListTile(
+              bgColor: getBgColor(_PlaybackSettingsKeys.displayFavButtonInNotif),
+              title: lang.DISPLAY_FAV_BUTTON_IN_NOTIFICATION,
+              icon: Broken.heart_tick,
+              value: settings.displayFavouriteButtonInNotification.valueR,
+              onChanged: (val) {
+                settings.save(displayFavouriteButtonInNotification: !val);
+                Player.inst.refreshNotification();
+                if (!val && NamidaFeaturesVisibility.displayFavButtonInNotifMightCauseIssue) {
+                  snackyy(title: lang.NOTE, message: lang.DISPLAY_FAV_BUTTON_IN_NOTIFICATION_SUBTITLE);
+                }
+              },
             ),
-            const SizedBox(
-              height: 32.0,
+          ),
+        ),
+      if (NamidaFeaturesVisibility.displayArtworkOnLockscreen)
+        getItemWrapper(
+          key: _PlaybackSettingsKeys.displayArtworkOnLockscreen,
+          child: Obx(
+            (context) => CustomSwitchListTile(
+              bgColor: getBgColor(_PlaybackSettingsKeys.displayArtworkOnLockscreen),
+              title: lang.DISPLAY_ARTWORK_ON_LOCKSCREEN,
+              leading: const StackedIcon(
+                baseIcon: Broken.gallery,
+                secondaryIcon: Broken.lock_circle,
+              ),
+              value: settings.player.lockscreenArtwork.valueR,
+              onChanged: (val) {
+                settings.player.save(lockscreenArtwork: !val);
+                AudioService.setLockScreenArtwork(!val).then((_) => Player.inst.refreshNotification());
+              },
+            ),
+          ),
+        ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.killPlayerAfterDismissing,
+        child: Obx(
+          (context) => CustomListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.killPlayerAfterDismissing),
+            title: lang.KILL_PLAYER_AFTER_DISMISSING_APP,
+            icon: Broken.forbidden_2,
+            onTap: () {
+              final element = settings.player.killAfterDismissingApp.value.nextElement(KillAppMode.values);
+              settings.player.save(killAfterDismissingApp: element);
+            },
+            trailingText: settings.player.killAfterDismissingApp.valueR.toText(),
+          ),
+        ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.onNotificationTap,
+        child: Obx(
+          (context) => CustomListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.onNotificationTap),
+            title: lang.ON_NOTIFICATION_TAP,
+            trailingText: settings.onNotificationTapAction.valueR.toText(),
+            icon: Broken.card,
+            onTap: () {
+              final element = settings.onNotificationTapAction.value.nextElement(NotificationTapAction.values);
+              settings.save(onNotificationTapAction: element);
+            },
+          ),
+        ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.dismissibleMiniplayer,
+        child: Obx(
+          (context) => CustomSwitchListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.dismissibleMiniplayer),
+            icon: Broken.sidebar_bottom,
+            title: lang.DISMISSIBLE_MINIPLAYER,
+            onChanged: (value) => settings.save(dismissibleMiniplayer: !value),
+            value: settings.dismissibleMiniplayer.valueR,
+          ),
+        ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.replayGain,
+        child: ObxO(
+          rx: settings.player.replayGain,
+          builder: (context, replayGain) => CustomSwitchListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.replayGain),
+            leading: const StackedIcon(
+              baseIcon: Broken.airpods,
+              secondaryIcon: Broken.voice_cricle,
+            ),
+            title: lang.NORMALIZE_AUDIO,
+            subtitle: lang.NORMALIZE_AUDIO_SUBTITLE,
+            onChanged: (value) async {
+              final willBeTrue = !value;
+              settings.player.save(replayGain: !value);
+              if (willBeTrue) {
+                double? vol;
+                final currentItem = Player.inst.currentItem.value;
+                if (currentItem is Track) {
+                  vol = currentItem.toTrackExt().gainData?.calculateGainAsVolume();
+                } else if (currentItem is YoutubeID) {
+                  final streamsResult = YoutubeInfoController.video.fetchVideoStreamsSync(currentItem.id);
+                  final loudnessDb = streamsResult?.loudnessDBData?.loudnessDb;
+                  if (loudnessDb != null) vol = ReplayGainData.convertGainToVolume(gain: -loudnessDb.toDouble());
+                }
+                vol ??= 0.75;
+                settings.player.volume.value = vol;
+                await Player.inst.setVolume(vol);
+              }
+            },
+            value: replayGain,
+          ),
+        ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.skipSilence,
+        child: ObxO(
+          rx: settings.player.skipSilenceEnabled,
+          builder: (context, skipSilenceEnabled) => CustomSwitchListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.skipSilence),
+            icon: Broken.forward,
+            title: lang.SKIP_SILENCE,
+            onChanged: (value) async {
+              final willBeTrue = !value;
+              settings.player.save(skipSilenceEnabled: willBeTrue);
+              await Player.inst.setSkipSilenceEnabled(willBeTrue);
+            },
+            value: skipSilenceEnabled,
+          ),
+        ),
+      ),
+      // -- Crossfade
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.crossfade,
+        child: NamidaExpansionTile(
+          bgColor: getBgColor(_PlaybackSettingsKeys.crossfade),
+          bigahh: true,
+          normalRightPadding: true,
+          initiallyExpanded: settings.player.enableCrossFade.value,
+          leading: const StackedIcon(
+            baseIcon: Broken.play,
+            secondaryIcon: Broken.recovery_convert,
+          ),
+          childrenPadding: const EdgeInsets.symmetric(horizontal: 12.0),
+          iconColor: context.defaultIconColor(),
+          titleText: lang.ENABLE_CROSSFADE_EFFECT,
+          onExpansionChanged: (wasCollapsed) {
+            if (!wasCollapsed) return settings.player.save(enableCrossFade: false);
+            SussyBaka.monetize(onEnable: () => settings.player.save(enableCrossFade: true));
+          },
+          trailing: Obx((context) => CustomSwitch(active: settings.player.enableCrossFade.valueR)),
+          children: [
+            Obx(
+              (context) {
+                const stepper = 100;
+                const minVal = 100;
+                final enableCrossFade = settings.player.enableCrossFade.valueR;
+                final crossFadeDurationMS = settings.player.crossFadeDurationMS.valueR;
+                return CustomListTile(
+                  enabled: enableCrossFade,
+                  icon: Broken.blend_2,
+                  title: lang.CROSSFADE_DURATION,
+                  trailing: NamidaWheelSlider(
+                    totalCount: (10000 - minVal) ~/ stepper,
+                    initValue: crossFadeDurationMS ~/ stepper,
+                    onValueChanged: (val) {
+                      final v = (val * stepper + minVal);
+                      settings.player.save(crossFadeDurationMS: v);
+                    },
+                    text: crossFadeDurationMS >= 1000 ? "${crossFadeDurationMS / 1000}s" : "${crossFadeDurationMS}ms",
+                  ),
+                );
+              },
             ),
             Obx(
-              (context) => Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  NamidaWheelSlider(
-                    min: 20,
-                    max: 180,
-                    initValue: settings.isTrackPlayedSecondsCount.valueR,
-                    onValueChanged: settings.isTrackPlayedSecondsCount.save,
-                    text: "${settings.isTrackPlayedSecondsCount.valueR}s",
-                    topText: lang.seconds.capitalizeFirst(),
-                    textPadding: 8.0,
+              (context) {
+                final crossFadeAutoTriggerSeconds = settings.player.crossFadeAutoTriggerSeconds.valueR;
+                return CustomListTile(
+                  enabled: settings.player.enableCrossFade.valueR,
+                  icon: Broken.blend,
+                  title: crossFadeAutoTriggerSeconds == 0
+                      ? lang.CROSSFADE_TRIGGER_SECONDS_DISABLED
+                      : lang.CROSSFADE_TRIGGER_SECONDS.replaceFirst('_SECONDS_', "$crossFadeAutoTriggerSeconds"),
+                  trailing: NamidaWheelSlider(
+                    totalCount: 30,
+                    initValue: crossFadeAutoTriggerSeconds,
+                    onValueChanged: (val) {
+                      settings.player.save(crossFadeAutoTriggerSeconds: val);
+                    },
+                    text: "${crossFadeAutoTriggerSeconds}s",
                   ),
-                  NamidaText(
-                    lang.or,
-                    style: NText.medium,
-                  ),
-                  NamidaWheelSlider(
-                    min: 20,
-                    max: 100,
-                    initValue: settings.isTrackPlayedPercentageCount.valueR,
-                    onValueChanged: settings.isTrackPlayedPercentageCount.save,
-                    text: "${settings.isTrackPlayedPercentageCount.valueR}%",
-                    topText: lang.percentage,
-                    textPadding: 8.0,
-                  ),
-                ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+      // -- Play/Pause Fade
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.fadeEffectOnPlayPause,
+        child: NamidaExpansionTile(
+          bgColor: getBgColor(_PlaybackSettingsKeys.fadeEffectOnPlayPause),
+          bigahh: true,
+          normalRightPadding: true,
+          initiallyExpanded: settings.player.enableVolumeFadeOnPlayPause.value,
+          leading: const StackedIcon(
+            baseIcon: Broken.play,
+            secondaryIcon: Broken.pause,
+          ),
+          childrenPadding: const EdgeInsets.symmetric(horizontal: 12.0),
+          iconColor: context.defaultIconColor(),
+          titleText: lang.ENABLE_FADE_EFFECT_ON_PLAY_PAUSE,
+          onExpansionChanged: (value) {
+            settings.player.save(enableVolumeFadeOnPlayPause: value);
+            Player.inst.setVolume(settings.player.volume.value);
+          },
+          trailing: Obx((context) => CustomSwitch(active: settings.player.enableVolumeFadeOnPlayPause.valueR)),
+          children: [
+            Obx(
+              (context) => CustomListTile(
+                enabled: settings.player.enableVolumeFadeOnPlayPause.valueR,
+                icon: Broken.play,
+                title: lang.PLAY_FADE_DURATION,
+                trailing: NamidaWheelSlider(
+                  totalCount: 1900 ~/ 50,
+                  initValue: settings.player.playFadeDurInMilli.valueR ~/ 50,
+                  onValueChanged: (val) {
+                    final v = (val * 50 + 100);
+                    settings.player.save(playFadeDurInMilli: v);
+                  },
+                  text: "${settings.player.playFadeDurInMilli.valueR}ms",
+                ),
+              ),
+            ),
+            Obx(
+              (context) => CustomListTile(
+                enabled: settings.player.enableVolumeFadeOnPlayPause.valueR,
+                icon: Broken.pause,
+                title: lang.PAUSE_FADE_DURATION,
+                trailing: NamidaWheelSlider(
+                  totalCount: 1900 ~/ 50,
+                  initValue: settings.player.pauseFadeDurInMilli.valueR ~/ 50,
+                  onValueChanged: (val) {
+                    final v = (val * 50 + 100);
+                    settings.player.save(pauseFadeDurInMilli: v);
+                  },
+                  text: "${settings.player.pauseFadeDurInMilli.valueR}ms",
+                ),
               ),
             ),
           ],
         ),
       ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Obx(
-      (context) => CustomListTile(
-        bgColor: bgColor,
-        icon: Broken.timer,
-        title: lang.minValueToCountTrackListen,
-        onTap: _showDialog,
-        trailingText: "${settings.isTrackPlayedSecondsCount.valueR}s | ${settings.isTrackPlayedPercentageCount.valueR}%",
-      ),
-    );
-  }
-}
-
-class _ForcedOffWrapper extends StatelessWidget {
-  final AudioOutputForcedOff option;
-  final Widget Function(Widget? causePill) builder;
-
-  const _ForcedOffWrapper({
-    required this.option,
-    required this.builder,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Obx(
-      (context) {
-        final cause = AudioOutputController.inst.getForcedOffCauseR(option);
-        final causePill = cause == null
-            ? null
-            : Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: DisabledByPill(
-                  icon: cause.toIcon(),
-                  title: cause.toText(),
-                ),
-              );
-        return AnimatedEnabled(
-          enabled: cause == null,
-          child: builder(causePill),
-        );
-      },
-    );
-  }
-}
-
-class _NotificationButtonsEditor extends StatefulWidget {
-  const _NotificationButtonsEditor();
-
-  @override
-  State<_NotificationButtonsEditor> createState() => _NotificationButtonsEditorState();
-}
-
-class _NotificationButtonsEditorState extends State<_NotificationButtonsEditor> {
-  /// android 13+ always shows previous, play/pause & next first, only the rest can be changed.
-  static final _isSystemLayout = NamidaFeaturesAvailablity.android13and_plus.resolve();
-  static const _kMaxButtons = 5;
-  static final _editableButtons = NotificationButton.values.where(_isEditable).toFixedList();
-
-  final _activeButtonsRx = settings.notificationButtons.value.ensurePlayPause().where(_isEditable).toList().obs;
-
-  @override
-  void dispose() {
-    _activeButtonsRx.close();
-    super.dispose();
-  }
-
-  static bool _isEditable(NotificationButton button) => !_isSystemLayout || !button.isTransport;
-
-  static bool _isLocked(NotificationButton button) => _isSystemLayout ? button.isTransport : button == NotificationButton.playPause;
-
-  static List<NotificationButton> _getActiveButtons(List<NotificationButton> editableActiveButtons) {
-    return [
-      if (_isSystemLayout) ...NotificationButton.transportButtons,
-      ...editableActiveButtons,
-    ];
-  }
-
-  static bool _hasPlaylist() => settings.notificationButtonsPlaylist.value != null || settings.notificationButtonsYTPlaylist.value != null;
-
-  void _onChanged(List<NotificationButton> editableActiveButtons) {
-    _activeButtonsRx.value = editableActiveButtons;
-    final buttons = _getActiveButtons(editableActiveButtons);
-    settings.notificationButtons.replace(buttons);
-  }
-
-  /// shows why when the limit is reached.
-  bool _canActivateOneMore() {
-    final maxActive = _isSystemLayout ? _kMaxButtons - NotificationButton.transportButtons.length : _kMaxButtons;
-    final activeCount = _activeButtonsRx.value.length;
-    if (activeCount >= maxActive) {
-      snackyy(title: lang.note, message: '${lang.maximum}: $maxActive');
-      return false;
-    }
-    if (NamidaFeaturesVisibility.notificationButtonsMightDisplaceArtwork) {
-      if (activeCount + 1 == _kMaxButtons) {
-        snackyy(title: lang.note, message: lang.displayFavButtonInNotificationSubtitle);
-      }
-    }
-    return true;
-  }
-
-  bool _canActivate(NotificationButton button) {
-    if (!_canActivateOneMore()) return false;
-    if (button != NotificationButton.addToPlaylist || _hasPlaylist()) return true;
-    _pickPlaylists(false);
-    return false;
-  }
-
-  bool _interceptTap(NotificationButton button, bool isActive) {
-    if (button != NotificationButton.addToPlaylist) return false;
-    if (isActive || _canActivateOneMore()) _pickPlaylists(isActive);
-    return true;
-  }
-
-  void _pickPlaylists(bool isActive) {
-    NamidaNavigator.inst.navigateDialog(
-      dialog: _NotificationPlaylistsDialog(
-        onConfirm: (hasPlaylist) {
-          if (hasPlaylist != isActive) _setPlaylistButtonActive(hasPlaylist);
-        },
-      ),
-    );
-  }
-
-  void _setPlaylistButtonActive(bool active) {
-    if (active && !_canActivateOneMore()) return;
-    const button = NotificationButton.addToPlaylist;
-    final currentButtons = _activeButtonsRx.value;
-    final buttons = active ? [...currentButtons, button] : currentButtons.where((e) => e != button).toList();
-    _onChanged(buttons);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ObxO(
-      rx: _activeButtonsRx,
-      builder: (context, activeButtons) => Column(
-        children: [
-          _NotificationButtonsPreview(
-            buttons: _getActiveButtons(activeButtons),
-            isLocked: _isLocked,
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.autoPlayOnNextPrev,
+        child: Obx(
+          (context) => CustomSwitchListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.autoPlayOnNextPrev),
+            leading: const StackedIcon(
+              baseIcon: Broken.play,
+              secondaryIcon: Broken.record,
+            ),
+            title: lang.PLAY_AFTER_NEXT_PREV,
+            onChanged: (value) => settings.player.save(playOnNextPrev: !value),
+            value: settings.player.playOnNextPrev.valueR,
           ),
-          const SizedBox(height: 8.0),
-          Expanded(
-            child: Obx(
+        ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.infinityQueue,
+        child: Obx(
+          (context) => CustomSwitchListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.infinityQueue),
+            icon: Broken.repeat,
+            title: lang.INFINITY_QUEUE_ON_NEXT_PREV,
+            subtitle: lang.INFINITY_QUEUE_ON_NEXT_PREV_SUBTITLE,
+            onChanged: (value) => settings.player.save(infiniyQueueOnNextPrevious: !value),
+            value: settings.player.infiniyQueueOnNextPrevious.valueR,
+          ),
+        ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.onVolume0,
+        child: NamidaExpansionTile(
+          bgColor: getBgColor(_PlaybackSettingsKeys.onVolume0),
+          bigahh: true,
+          childrenPadding: const EdgeInsets.symmetric(horizontal: 12.0),
+          iconColor: context.defaultIconColor(),
+          icon: Broken.volume_slash,
+          titleText: lang.ON_VOLUME_ZERO,
+          children: [
+            Obx(
+              (context) => CustomSwitchListTile(
+                icon: Broken.pause_circle,
+                title: lang.PAUSE_PLAYBACK,
+                onChanged: (value) => settings.player.save(pauseOnVolume0: !value),
+                value: settings.player.pauseOnVolume0.valueR,
+              ),
+            ),
+            Obx(
               (context) {
-                final playlistNames = [settings.notificationButtonsPlaylist.valueR, settings.notificationButtonsYTPlaylist.valueR].nonNulls.join(', ');
-                return NamidaReorderableActiveItemsList(
-                  items: _editableButtons,
-                  activeItems: activeButtons,
-                  toText: (button) => button.toText(),
-                  toIcon: (button) => button.toIcon(),
-                  toSubtitle: (button) => button == NotificationButton.addToPlaylist ? playlistNames : '',
-                  isLocked: _isLocked,
-                  canActivate: _canActivate,
-                  interceptTap: _interceptTap,
-                  onChanged: _onChanged,
+                final valInSet = settings.player.volume0ResumeThresholdMin.valueR;
+                final disabled = !settings.player.resumeAfterOnVolume0Pause.valueR;
+                const max = 61;
+                return CustomListTile(
+                  icon: Broken.play_circle,
+                  title: disabled
+                      ? lang.DONT_RESUME
+                      : valInSet == 0
+                          ? lang.RESUME_IF_WAS_PAUSED_BY_VOLUME
+                          : lang.RESUME_IF_WAS_PAUSED_FOR_LESS_THAN_N_MIN.replaceFirst('_NUM_', "${settings.player.volume0ResumeThresholdMin.valueR}"),
+                  trailing: NamidaWheelSlider(
+                    totalCount: max,
+                    initValue: valInSet,
+                    onValueChanged: (val) {
+                      if (val == max) {
+                        settings.player.save(resumeAfterOnVolume0Pause: false);
+                      } else {
+                        settings.player.save(resumeAfterOnVolume0Pause: true, volume0ResumeThresholdMin: val);
+                      }
+                    },
+                    text: disabled
+                        ? lang.NEVER
+                        : valInSet == 0
+                            ? lang.ALWAYS
+                            : "${valInSet}m",
+                  ),
                 );
               },
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NotificationButtonsPreview extends StatelessWidget {
-  final List<NotificationButton> buttons;
-  final bool Function(NotificationButton button) isLocked;
-
-  const _NotificationButtonsPreview({
-    required this.buttons,
-    required this.isLocked,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    const lockedIconColor = NColors(.icon, opacity: NamidaReorderableActiveItemsList.kLockedOpacity);
-    final icons = buttons
-        .map(
-          (button) => NIcon(
-            button.toIcon(),
-            size: 20.0,
-            color: isLocked(button) ? lockedIconColor : NColors.icon,
-          ),
-        )
-        .toFixedList();
-    return NamidaInkWell(
-      bgColor: NColors.card,
-      borderRadius: 12.0,
-      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: icons,
-      ),
-    );
-  }
-}
-
-class _NowPlayingButtonsTile extends StatelessWidget {
-  final Color? bgColor;
-
-  const _NowPlayingButtonsTile({required this.bgColor});
-
-  @override
-  Widget build(BuildContext context) {
-    return Obx(
-      (context) {
-        final buttons = NotificationButton.getNowPlayingButtons(
-          isSeekBackward: settings.nowPlayingSeekBackward.valueR,
-          isSeekForward: settings.nowPlayingSeekForward.valueR,
-        );
-        return CustomListTile(
-          bgColor: bgColor,
-          icon: Broken.notification_bing,
-          title: lang.notificationButtons,
-          subtitle: buttons.map((e) => e.toText()).join(', '),
-          trailing: const Icon(
-            Broken.arrow_right_3,
-            size: 18.0,
-          ),
-          onTap: () => NamidaNavigator.inst.navigateDialog(
-            dialog: CustomBlurryDialog(
-              title: lang.notificationButtons,
-              actions: const [
-                DoneButton(),
-              ],
-              child: const _NowPlayingButtonsEditor(),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _NowPlayingButtonsEditor extends StatelessWidget {
-  const _NowPlayingButtonsEditor();
-
-  static bool _isLocked(NotificationButton button) => button == NotificationButton.playPause;
-
-  @override
-  Widget build(BuildContext context) {
-    return Obx(
-      (context) {
-        final isSeekBackward = settings.nowPlayingSeekBackward.valueR;
-        final isSeekForward = settings.nowPlayingSeekForward.valueR;
-        final buttons = NotificationButton.getNowPlayingButtons(isSeekBackward: isSeekBackward, isSeekForward: isSeekForward);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _NotificationButtonsPreview(
-              buttons: buttons,
-              isLocked: _isLocked,
-            ),
-            const SizedBox(height: 8.0),
-            CustomSwitchListTile(
-              icon: NotificationButton.seekBackward.toIcon(),
-              title: lang.seekBackward,
-              value: isSeekBackward,
-              onChanged: (isTrue) => settings.nowPlayingSeekBackward.save(!isTrue),
-            ),
-            CustomSwitchListTile(
-              icon: NotificationButton.seekForward.toIcon(),
-              title: lang.seekForward,
-              value: isSeekForward,
-              onChanged: (isTrue) => settings.nowPlayingSeekForward.save(!isTrue),
-            ),
           ],
-        );
-      },
-    );
-  }
-}
-
-class _NotificationPlaylistsDialog extends StatefulWidget {
-  final void Function(bool hasPlaylist) onConfirm;
-
-  const _NotificationPlaylistsDialog({
-    required this.onConfirm,
-  });
-
-  @override
-  State<_NotificationPlaylistsDialog> createState() => _NotificationPlaylistsDialogState();
-}
-
-class _NotificationPlaylistsDialogState extends State<_NotificationPlaylistsDialog> {
-  final _localPlaylistRx = Rxn<String>(settings.notificationButtonsPlaylist.value);
-  final _ytPlaylistRx = Rxn<String>(settings.notificationButtonsYTPlaylist.value);
-  final _localNames = PlaylistController.inst.playlistsMap.value.keys.toFixedList();
-  final _ytNames = YoutubePlaylistController.inst.playlistsMap.value.keys.toFixedList();
-
-  @override
-  void dispose() {
-    _localPlaylistRx.close();
-    _ytPlaylistRx.close();
-    super.dispose();
-  }
-
-  void _confirm() {
-    final localName = _localPlaylistRx.value;
-    final ytName = _ytPlaylistRx.value;
-    settings.notificationButtonsPlaylist.save(localName);
-    settings.notificationButtonsYTPlaylist.save(ytName);
-    NamidaNavigator.inst.closeDialog();
-    widget.onConfirm(localName != null || ytName != null);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final localCount = _localNames.length;
-    return CustomBlurryDialog(
-      title: lang.addToPlaylist,
-      icon: Broken.music_library_2,
-      normalTitleStyle: true,
-      actions: [
-        const CancelButton(),
-        NamidaButton(
-          text: lang.confirm,
-          onTap: _confirm,
         ),
-      ],
-      child: SizedBox(
-        width: namida.width,
-        height: namida.height * 0.5,
-        child: SuperSmoothListView.builder(
-          padding: EdgeInsets.zero,
-          itemCount: localCount + _ytNames.length + 2,
-          itemBuilder: (context, index) {
-            if (index == 0 || index == localCount + 1) {
-              final source = index == 0 ? lang.local : lang.youtube;
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 8.0),
-                child: NamidaText(
-                  "${lang.playlists} ($source)",
-                  style: NText.medium,
-                ),
-              );
-            }
-            final isLocal = index <= localCount;
-            final name = isLocal ? _localNames[index - 1] : _ytNames[index - localCount - 2];
-            final selectedRx = isLocal ? _localPlaylistRx : _ytPlaylistRx;
-            return Padding(
-              padding: const EdgeInsets.all(3.0),
-              child: ObxO(
-                rx: selectedRx,
-                builder: (context, selected) => ListTileWithCheckMark(
-                  icon: Broken.music_library_2,
-                  title: name.translatePlaylistName(),
-                  active: name == selected,
-                  onTap: () => selectedRx.value = name == selected ? null : name,
-                ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.onInterruption,
+        child: NamidaExpansionTile(
+          bgColor: getBgColor(_PlaybackSettingsKeys.onInterruption),
+          bigahh: true,
+          childrenPadding: const EdgeInsets.symmetric(horizontal: 12.0),
+          iconColor: context.defaultIconColor(),
+          icon: Broken.notification_bing,
+          titleText: lang.ON_INTERRUPTION,
+          children: [
+            ...InterruptionType.values.map(
+              (type) {
+                return CustomListTile(
+                  icon: type.toIcon(),
+                  title: type.toText(),
+                  subtitle: type.toSubtitle(),
+                  trailing: PopupMenuButton<InterruptionAction>(
+                    child: Obx((context) {
+                      final actionInSetting = settings.player.onInterrupted[type] ?? InterruptionAction.pause;
+                      return Text(actionInSetting.toText());
+                    }),
+                    itemBuilder: (context) => <PopupMenuItem<InterruptionAction>>[
+                      ...InterruptionAction.values.map(
+                        (action) => PopupMenuItem(
+                          value: action,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.start,
+                            children: [
+                              Icon(action.toIcon(), size: 22.0),
+                              const SizedBox(width: 6.0),
+                              Text(action.toText()),
+                              const Spacer(),
+                              Obx(
+                                (context) {
+                                  final actionInSetting = settings.player.onInterrupted[type] ?? InterruptionAction.pause;
+                                  return NamidaCheckMark(
+                                    size: 16.0,
+                                    active: actionInSetting == action,
+                                  );
+                                },
+                              ),
+                              const SizedBox(width: 6.0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                    onSelected: (action) => settings.player.updatePlayerInterruption(type, action),
+                  ),
+                );
+              },
+            ),
+            const NamidaContainerDivider(margin: EdgeInsets.symmetric(horizontal: 16.0)),
+            const SizedBox(height: 6.0),
+            Obx(
+              (context) {
+                final valInSet = settings.player.interruptionResumeThresholdMin.valueR;
+                final disabled = !settings.player.resumeAfterWasInterrupted.valueR;
+                const max = 61;
+                return CustomListTile(
+                  icon: Broken.play_circle,
+                  title: disabled
+                      ? lang.DONT_RESUME
+                      : valInSet == 0
+                          ? lang.RESUME_IF_WAS_INTERRUPTED
+                          : lang.RESUME_IF_WAS_PAUSED_FOR_LESS_THAN_N_MIN.replaceFirst('_NUM_', "${settings.player.interruptionResumeThresholdMin.valueR}"),
+                  trailing: NamidaWheelSlider(
+                    totalCount: max,
+                    initValue: valInSet,
+                    onValueChanged: (val) {
+                      if (val == max) {
+                        settings.player.save(resumeAfterWasInterrupted: false);
+                      } else {
+                        settings.player.save(resumeAfterWasInterrupted: true, interruptionResumeThresholdMin: val);
+                      }
+                    },
+                    text: disabled
+                        ? lang.NEVER
+                        : valInSet == 0
+                            ? lang.ALWAYS
+                            : "${valInSet}m",
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 6.0),
+          ],
+        ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.jumpToFirstTrackAfterFinishing,
+        child: Obx(
+          (context) => CustomSwitchListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.jumpToFirstTrackAfterFinishing),
+            icon: Broken.rotate_left,
+            title: lang.JUMP_TO_FIRST_TRACK_AFTER_QUEUE_FINISH,
+            onChanged: (value) => settings.player.save(jumpToFirstTrackAfterFinishingQueue: !value),
+            value: settings.player.jumpToFirstTrackAfterFinishingQueue.valueR,
+          ),
+        ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.previousButtonReplays,
+        child: Obx(
+          (context) => CustomSwitchListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.previousButtonReplays),
+            leading: const StackedIcon(
+              baseIcon: Broken.previous,
+              secondaryIcon: Broken.rotate_left,
+              secondaryIconSize: 12.0,
+            ),
+            title: lang.PREVIOUS_BUTTON_REPLAYS,
+            subtitle: lang.PREVIOUS_BUTTON_REPLAYS_SUBTITLE,
+            onChanged: (value) => settings.save(previousButtonReplays: !value),
+            value: settings.previousButtonReplays.valueR,
+          ),
+        ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.seekDuration,
+        child: Obx(
+          (context) => CustomListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.seekDuration),
+            icon: Broken.forward_5_seconds,
+            title: "${lang.SEEK_DURATION} (${settings.player.isSeekDurationPercentage.valueR ? lang.PERCENTAGE : lang.SECONDS})",
+            subtitle: lang.SEEK_DURATION_INFO,
+            onTap: () => settings.player.save(isSeekDurationPercentage: !settings.player.isSeekDurationPercentage.value),
+            trailing: settings.player.isSeekDurationPercentage.valueR
+                ? NamidaWheelSlider(
+                    totalCount: 50,
+                    initValue: settings.player.seekDurationInPercentage.valueR,
+                    onValueChanged: (val) {
+                      settings.player.save(seekDurationInPercentage: val);
+                    },
+                    text: "${settings.player.seekDurationInPercentage.valueR}%",
+                  )
+                : NamidaWheelSlider(
+                    totalCount: 120,
+                    initValue: settings.player.seekDurationInSeconds.valueR,
+                    onValueChanged: (val) {
+                      settings.player.save(seekDurationInSeconds: val);
+                    },
+                    text: "${settings.player.seekDurationInSeconds.valueR}s",
+                  ),
+          ),
+        ),
+      ),
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.minimumTrackDurToRestoreLastPosition,
+        child: Obx(
+          (context) {
+            final valInSet = settings.player.minTrackDurationToRestoreLastPosInMinutes.valueR;
+            const max = 121;
+            return CustomListTile(
+              bgColor: getBgColor(_PlaybackSettingsKeys.minimumTrackDurToRestoreLastPosition),
+              icon: Broken.refresh_left_square,
+              title: lang.MIN_TRACK_DURATION_TO_RESTORE_LAST_POSITION,
+              trailing: NamidaWheelSlider(
+                totalCount: max,
+                initValue: valInSet <= -1 ? max : valInSet,
+                onValueChanged: (val) {
+                  settings.player.save(minTrackDurationToRestoreLastPosInMinutes: val >= max ? -1 : val);
+                },
+                text: valInSet == 0
+                    ? lang.ALWAYS_RESTORE
+                    : valInSet <= -1
+                        ? lang.DONT_RESTORE_POSITION
+                        : "${valInSet}m",
               ),
             );
           },
         ),
       ),
-    );
-  }
-}
-
-class _CrossfadeModeTile extends StatelessWidget {
-  final Color? bgColor;
-
-  const _CrossfadeModeTile({required this.bgColor});
-
-  static Iterable<NamidaPopupItem> _getModeItems() => CrossfadeMode.values.map(
-    (e) => NamidaPopupItem(
-      icon: e.toIcon(),
-      title: e.toText(),
-      selected: e == settings.player.crossfadeMode.value,
-      onTap: () {
-        RhythmController.inst.setMode(e);
-        NamidaNavigator.inst.popMenu();
-      },
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    return Obx(
-      (context) {
-        final mode = settings.player.crossfadeMode.valueR;
-        final isEnabled = RhythmController.inst.hasAutoTransitionsR;
-        return NamidaPopupWrapper(
-          childrenDefault: _getModeItems,
-          openOnTap: isEnabled,
-          openOnLongPress: isEnabled,
-          childBuilder: (openMenu) => CustomListTile(
-            bgColor: bgColor,
-            enabled: isEnabled,
-            icon: Broken.brush_3,
-            title: lang.style,
-            trailing: NamidaPopupWrapper(
-              childrenDefault: _getModeItems,
-              child: NamidaText(
-                mode.toText(),
-                style: NText.medium,
-                color: const NColors(.onSurface, opacity: 0.78),
-                maxLines: 1,
+      getItemWrapper(
+        key: _PlaybackSettingsKeys.countListenAfter,
+        child: Obx(
+          (context) => CustomListTile(
+            bgColor: getBgColor(_PlaybackSettingsKeys.countListenAfter),
+            icon: Broken.timer,
+            title: lang.MIN_VALUE_TO_COUNT_TRACK_LISTEN,
+            onTap: () => NamidaNavigator.inst.navigateDialog(
+              dialog: CustomBlurryDialog(
+                title: lang.CHOOSE,
+                child: Column(
+                  children: [
+                    Text(
+                      lang.MIN_VALUE_TO_COUNT_TRACK_LISTEN,
+                      style: context.textTheme.displayLarge,
+                    ),
+                    const SizedBox(
+                      height: 32.0,
+                    ),
+                    Obx(
+                      (context) => Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          NamidaWheelSlider(
+                            totalCount: 160,
+                            initValue: settings.isTrackPlayedSecondsCount.valueR - 20,
+                            onValueChanged: (val) {
+                              final v = (val + 20);
+                              settings.save(isTrackPlayedSecondsCount: v);
+                            },
+                            text: "${settings.isTrackPlayedSecondsCount.valueR}s",
+                            topText: lang.SECONDS.capitalizeFirst(),
+                            textPadding: 8.0,
+                          ),
+                          Text(
+                            lang.OR,
+                            style: context.textTheme.displayMedium,
+                          ),
+                          NamidaWheelSlider(
+                            totalCount: 80,
+                            initValue: settings.isTrackPlayedPercentageCount.valueR - 20,
+                            onValueChanged: (val) {
+                              final v = (val + 20);
+                              settings.save(isTrackPlayedPercentageCount: v);
+                            },
+                            text: "${settings.isTrackPlayedPercentageCount.valueR}%",
+                            topText: lang.PERCENTAGE,
+                            textPadding: 8.0,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            onTap: openMenu,
+            trailingText: "${settings.isTrackPlayedSecondsCount.valueR}s | ${settings.isTrackPlayedPercentageCount.valueR}%",
           ),
-        );
-      },
+        ),
+      ),
+    ];
+    return SettingsCard(
+      title: lang.PLAYBACK_SETTING,
+      subtitle: isInDialog ? null : lang.PLAYBACK_SETTING_SUBTITLE,
+      icon: Broken.play_cricle,
+      child: isInDialog
+          ? SizedBox(
+              height: context.height * 0.7,
+              width: context.width,
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: children,
+              ),
+            )
+          : Column(
+              children: children,
+            ),
     );
   }
 }

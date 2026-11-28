@@ -4,15 +4,14 @@ import 'dart:isolate';
 
 import 'package:flutter/services.dart';
 
-import 'package:namico_db_wrapper/namico_db_wrapper.dart';
 import 'package:youtipie/class/cache_details.dart';
 import 'package:youtipie/class/publish_time.dart';
 import 'package:youtipie/core/enum.dart';
 import 'package:youtipie/youtipie.dart';
 
 import 'package:namida/base/generator_base.dart';
+import 'package:namida/base/ports_provider.dart';
 import 'package:namida/controller/navigator_controller.dart';
-import 'package:namida/controller/sensitive_data_key.dart';
 import 'package:namida/core/constants.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/utils.dart';
@@ -20,23 +19,13 @@ import 'package:namida/youtube/class/youtube_id.dart';
 import 'package:namida/youtube/controller/youtube_history_controller.dart';
 import 'package:namida/youtube/controller/youtube_playlist_controller.dart';
 
-class NamidaYTGenerator extends NamidaGeneratorBase<YoutubeID, String> with PortsProvider<YTGeneratorIsolateParams> {
+class NamidaYTGenerator extends NamidaGeneratorBase<YoutubeID, String> with PortsProvider<Map> {
   static final NamidaYTGenerator inst = NamidaYTGenerator._internal();
   NamidaYTGenerator._internal() : super(YoutubeHistoryController.inst);
 
   late final didPrepareResources = false.obs;
 
   late final _operationsCompleter = <_GenerateOperation, Completer<Iterable<String>>>{};
-
-  Iterable<YoutubeID> generateRecommendedSimilarDiscoverDate(YoutubeID video) {
-    final strings = super.generateRecommendedSimilarDiscoverDateFor(video.id, (current) => current.id);
-    return strings.map((e) => YoutubeID(id: e, playlistID: null));
-  }
-
-  Iterable<YoutubeID> generateRecommendedSimilarTimeRange(YoutubeID video) {
-    final strings = super.generateRecommendedSimilarTimeRangeFor(video.id, (current) => current.id);
-    return strings.map((e) => YoutubeID(id: e, playlistID: null));
-  }
 
   Iterable<YoutubeID> generateRecommendedVideos(YoutubeID video) {
     final strings = super.generateRecommendedItemsFor(video.id, (current) => current.id);
@@ -103,37 +92,34 @@ class NamidaYTGenerator extends NamidaGeneratorBase<YoutubeID, String> with Port
   }
 
   @override
-  IsolateFunctionReturnBuild<YTGeneratorIsolateParams> isolateFunction(SendPort port) {
+  IsolateFunctionReturnBuild<Map> isolateFunction(SendPort port) {
     final playlists = {for (final pl in YoutubePlaylistController.inst.playlistsMap.value.values) pl.name: pl.tracks};
-    final mostplayedIds = YoutubeHistoryController.inst.topTracksMapListens.value.keysSortedByValue.toFixedList();
-    final params = (
-      databasesDir: AppDirs.YOUTIPIE_CACHE,
-      sensitiveDataDir: AppDirs.YOUTIPIE_DATA,
-      sensitiveDataKey: SensitiveDataKey.current,
-      statsDir: AppDirs.YT_STATS,
-      mostplayedPlaylist: mostplayedIds,
-      favouritesPlaylist: YoutubePlaylistController.inst.favouritesPlaylist.value.tracks,
-      playlists: playlists,
-      sendPort: port,
-      token: RootIsolateToken.instance,
-    );
+    final params = {
+      'databasesDir': AppDirs.YOUTIPIE_CACHE,
+      'sensitiveDataDir': AppDirs.YOUTIPIE_DATA,
+      'statsDir': AppDirs.YT_STATS,
+      'mostplayedPlaylist': YoutubeHistoryController.inst.topTracksMapListens.keys,
+      'favouritesPlaylist': YoutubePlaylistController.inst.favouritesPlaylist.value.tracks,
+      'playlists': playlists,
+      'sendPort': port,
+      'token': RootIsolateToken.instance!,
+    };
     return IsolateFunctionReturnBuild(_prepareResourcesAndListen, params);
   }
 
-  static void _prepareResourcesAndListen(YTGeneratorIsolateParams params) async {
-    final databasesDir = params.databasesDir;
-    final sensitiveDataDir = params.sensitiveDataDir;
-    final sensitiveDataKey = params.sensitiveDataKey;
-    final statsDir = params.statsDir;
+  static void _prepareResourcesAndListen(Map params) async {
+    final databasesDir = params['databasesDir'] as String;
+    final sensitiveDataDir = params['sensitiveDataDir'] as String;
+    final statsDir = params['statsDir'] as String;
 
-    final mostplayedPlaylist = params.mostplayedPlaylist;
-    final favouritesPlaylist = params.favouritesPlaylist;
-    final playlists = params.playlists;
-    final sendPort = params.sendPort;
-    final token = params.token;
+    final mostplayedPlaylist = params['mostplayedPlaylist'] as Iterable<String>;
+    final favouritesPlaylist = params['favouritesPlaylist'] as List<YoutubeID>;
+    final playlists = params['playlists'] as Map<String, List<YoutubeID>>;
+    final sendPort = params['sendPort'] as SendPort;
+    final token = params['token'] as RootIsolateToken;
 
     final recievePort = ReceivePort();
-    if (token != null) BackgroundIsolateBinaryMessenger.ensureInitialized(token);
+    BackgroundIsolateBinaryMessenger.ensureInitialized(token);
 
     sendPort.send(recievePort.sendPort);
 
@@ -147,14 +133,10 @@ class NamidaYTGenerator extends NamidaGeneratorBase<YoutubeID, String> with Port
     // -- start listening
     StreamSubscription? streamSub;
     streamSub = recievePort.listen((p) async {
-      if (p == PortsProviderMessages.disposed) {
+      if (PortsProvider.isDisposeMessage(p)) {
         recievePort.close();
-        for (var item in lookupListStreamInfoMapCacheDetails) {
-          item.close();
-        }
-        for (var item in lookupListVideoStreamsMapCacheDetails) {
-          item.close();
-        }
+        lookupListStreamInfoMapCacheDetails.loop((item) => item.close());
+        lookupListVideoStreamsMapCacheDetails.loop((item) => item.close());
         releaseDateMap.clear();
         allIds.clear();
         allIdsAdded.clear();
@@ -176,12 +158,12 @@ class NamidaYTGenerator extends NamidaGeneratorBase<YoutubeID, String> with Port
           final results = <String>[];
           final daysRange = p['daysRange'] as int;
           final videoToRemove = p['videoToRemove'] as String?;
-          for (var id in allIds) {
+          allIds.loop((id) {
             final dt = releaseDateMap[id];
             if (dt != null && (dt.difference(dateReleased).inDays).abs() <= daysRange) {
               results.add(id);
             }
-          }
+          });
           if (videoToRemove != null) results.remove(videoToRemove);
           sendPort.send({'videos': results, 'type': type});
           break;
@@ -201,8 +183,7 @@ class NamidaYTGenerator extends NamidaGeneratorBase<YoutubeID, String> with Port
     final start = DateTime.now();
 
     YoutiPie.cacheManager.init(databasesDir);
-    YoutiPie.cacheManagerSync.init(databasesDir);
-    final activeChannel = sensitiveDataKey == null ? null : await YoutiPie.getActiveAccountChannelIsolate(sensitiveDataDir, encryptionKey: sensitiveDataKey);
+    final activeChannel = YoutiPie.getActiveAccountChannelIsolate(sensitiveDataDir);
     final activeChannelId = activeChannel?.id;
 
     if (activeChannelId != null && activeChannelId.isNotEmpty) {
@@ -213,27 +194,29 @@ class NamidaYTGenerator extends NamidaGeneratorBase<YoutubeID, String> with Port
     lookupListStreamInfoMapCacheDetails.add(CacheDetailsBase(YoutiPieSection.streamInfoItem, null, () => null));
     lookupListVideoStreamsMapCacheDetails.add(CacheDetailsBase(YoutiPieSection.videoStreams, null, () => null));
 
-    for (var db in lookupListStreamInfoMapCacheDetails) {
-      db.loadEverythingSync(
-        (map) {
-          try {
-            final id = map['id'];
-            if (id != null && releaseDateMap[id] == null) {
-              DateTime? date;
-              try {
-                date = PublishTime.fromMap(map['publishedAt']).date?.toLocal();
-              } catch (_) {}
-              allIds.add(id);
-              allIdsAdded[id] = true;
-              releaseDateMap[id] = date;
-            }
-          } catch (_) {}
-        },
-      );
-      db.close();
-    }
-    for (var db in lookupListVideoStreamsMapCacheDetails) {
-      db.loadEverythingSync(
+    lookupListStreamInfoMapCacheDetails.loop(
+      (db) {
+        db.loadEverything(
+          (map) {
+            try {
+              final id = map['id'];
+              if (id != null && releaseDateMap[id] == null) {
+                DateTime? date;
+                try {
+                  date = PublishTime.fromMap(map['publishedAt']).date?.toLocal();
+                } catch (_) {}
+                allIds.add(id);
+                allIdsAdded[id] = true;
+                releaseDateMap[id] = date;
+              }
+            } catch (_) {}
+          },
+        );
+        db.close();
+      },
+    );
+    lookupListVideoStreamsMapCacheDetails.loop((db) {
+      db.loadEverything(
         (map) {
           try {
             final info = map['info'] as Map;
@@ -256,24 +239,27 @@ class NamidaYTGenerator extends NamidaGeneratorBase<YoutubeID, String> with Port
         },
       );
       db.close();
-    }
+    });
 
-    final files = Directory(statsDir).listFilesWithoutAtomicTempsSync();
-    for (final f in files) {
-      try {
-        final response = f.readAsJsonSync(ensureExists: false);
-        if (response is List) {
-          for (var r in response) {
-            final id = r['id'] as String? ?? '';
-            if (releaseDateMap[id] == null) {
-              allIds.add(id);
-              allIdsAdded[id] = true;
-              // releaseDateMap[id] = null;
-            }
+    Directory(statsDir).listSyncSafe().loop((f) {
+      if (f is File) {
+        try {
+          final response = f.readAsJsonSync();
+          if (response is List) {
+            response.loop(
+              (r) {
+                final id = r['id'] as String? ?? '';
+                if (releaseDateMap[id] == null) {
+                  allIds.add(id);
+                  allIdsAdded[id] = true;
+                  // releaseDateMap[id] = null;
+                }
+              },
+            );
           }
-        }
-      } catch (_) {}
-    }
+        } catch (_) {}
+      }
+    });
 
     // -- filling from playlists
     for (final id in mostplayedPlaylist) {
@@ -281,26 +267,23 @@ class NamidaYTGenerator extends NamidaGeneratorBase<YoutubeID, String> with Port
         allIds.add(id);
       }
     }
-    for (var v in favouritesPlaylist) {
+    favouritesPlaylist.loop((v) {
       final id = v.id;
       if (allIdsAdded[id] == null) {
         allIds.add(id);
       }
-    }
+    });
 
     for (final pl in playlists.values) {
-      for (var v in pl) {
+      pl.loop((v) {
         final id = v.id;
         if (allIdsAdded[id] == null) {
           allIds.add(id);
         }
-      }
+      });
     }
     // -- end filling from playlists
-    sendPort.send(PortsProviderMessages.prepared); // finished filling
-
-    YoutiPie.cacheManager.closeAll();
-    YoutiPie.cacheManagerSync.closeAll();
+    sendPort.send(null); // finished filling
 
     final durationTaken = start.difference(DateTime.now());
     printo('Initialized 4 Lists in $durationTaken');
@@ -315,15 +298,3 @@ enum _GenerateOperation {
   randomItems,
   sameReleaseDate,
 }
-
-typedef YTGeneratorIsolateParams = ({
-  String databasesDir,
-  String sensitiveDataDir,
-  String? sensitiveDataKey,
-  String statsDir,
-  List<String> mostplayedPlaylist,
-  List<YoutubeID> favouritesPlaylist,
-  Map<String, List<YoutubeID>> playlists,
-  SendPort sendPort,
-  RootIsolateToken? token,
-});

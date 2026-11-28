@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:namida/core/ntheme.dart';
+import 'package:namida/core/utils.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
 import 'package:namida/youtube/widgets/yt_shimmer.dart';
 
@@ -30,51 +30,35 @@ class SmallYTActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       width: width,
-      child: NamidaInkWell(
-        onTap: onPressed,
-        onLongPress: onLongPress,
-        enableSecondaryTap: true,
-        borderRadius: 12.0,
-        child: NamidaMouseRegion(
-          enabled: onPressed != null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 2.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child:
-                      iconWidget ??
-                      smallIconWidget ??
-                      Icon(
-                        icon,
-                        size: 25.0,
-                      ),
-                ),
-                const SizedBox(height: 6.0),
-                NamidaDummyContainer(
-                  width: 24.0,
-                  height: 8.0,
-                  borderRadius: 4.0,
-                  shimmerEnabled: title == null,
-                  child: ShimmerWrapper(
-                    shimmerEnabled: title == null,
-                    fadeDurationMS: titleWidget == null ? 600 : 100,
-                    child:
-                        titleWidget ??
-                        NamidaText(
-                          title ?? '',
-                          style: NText.small,
-                          softWrap: false,
-                          overflow: TextOverflow.fade,
-                        ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          iconWidget ??
+              NamidaInkWell(
+                borderRadius: 32.0,
+                onTap: onPressed,
+                onLongPress: onLongPress,
+                padding: const EdgeInsets.all(8.0),
+                child: smallIconWidget ?? Icon(icon),
+              ),
+          NamidaDummyContainer(
+            width: 24.0,
+            height: 8.0,
+            borderRadius: 4.0,
+            shimmerEnabled: title == null,
+            child: ShimmerWrapper(
+              shimmerEnabled: title == null,
+              fadeDurationMS: titleWidget == null ? 600 : 100,
+              child: titleWidget ??
+                  Text(
+                    title ?? '',
+                    style: context.textTheme.displaySmall,
+                    softWrap: true,
+                    maxLines: 2,
                   ),
-                ),
-              ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }

@@ -1,112 +1,50 @@
-import 'package:rhttp/rhttp.dart';
+import 'dart:io';
 
 class HttpClientWrapper {
-  HttpClientWrapper._(this._client);
-
-  /// [settings] is [NetworkProxyController.rhttpSettings], or what a worker isolate got.
-  static Future<HttpClientWrapper> create(ClientSettings? settings) async {
-    return HttpClientWrapper._(await RhttpClient.create(settings: settings));
-  }
-
-  static HttpClientWrapper createSync(ClientSettings? settings) {
-    return HttpClientWrapper._(RhttpClient.createSync(settings: settings));
-  }
+  HttpClientWrapper() : _client = HttpClient();
 
   bool get isClosed => _closed;
 
   bool _closed = false;
 
-  final RhttpClient _client;
+  final HttpClient _client;
 
-  Future<HttpTextResponse?> getUrlNullable(
-    String url, {
-    Map<String, String>? headers,
-    required CancelToken? cancelToken,
-  }) async {
+  Future<HttpClientResponse?> getUrlNullable(Uri url, {Map<String, String>? headers}) async {
     try {
-      return await getUrl(
-        url,
-        headers: headers,
-        cancelToken: cancelToken,
-      );
+      return await getUrl(url);
     } catch (_) {
       return null;
     }
   }
 
-  Future<HttpTextResponse> getUrl(
-    String url, {
-    Map<String, String>? headers,
-    required CancelToken? cancelToken,
-  }) async {
-    return await _client.get(
-      url,
-      headers: headers == null ? null : HttpHeaders.rawMap(headers),
-      cancelToken: cancelToken,
-    );
+  Future<HttpClientResponse?> getUrlWithHeadersNullable(Uri url, {Map<String, String>? headers}) async {
+    try {
+      return await getUrlWithHeaders(url, headers);
+    } catch (_) {
+      return null;
+    }
   }
 
-  Future<HttpBytesResponse> getBytes(
-    String url, {
-    Map<String, String>? headers,
-    required CancelToken? cancelToken,
-  }) async {
+  Future<HttpClientResponse> getUrl(Uri url) async {
     if (_closed) throw Exception('client is closed');
-    return await _client.getBytes(
-      url,
-      headers: headers == null ? null : HttpHeaders.rawMap(headers),
-      cancelToken: cancelToken,
-    );
+    final request = await _client.getUrl(url);
+    return await request.close();
   }
 
-  Future<HttpStreamResponse> getStream(
-    String url, {
-    Map<String, String>? headers,
-    required CancelToken? cancelToken,
-  }) async {
+  Future<HttpClientResponse> getUrlWithHeaders(Uri url, Map<String, String>? headers) async {
     if (_closed) throw Exception('client is closed');
-    return await _client.getStream(
-      url,
-      headers: headers == null ? null : HttpHeaders.rawMap(headers),
-      cancelToken: cancelToken,
-    );
+    final request = await _client.getUrl(url);
+    if (headers != null) {
+      for (final h in headers.entries) {
+        request.headers.set(h.key, h.value);
+      }
+    }
+    return await request.close();
   }
 
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    _client.dispose(cancelRunningRequests: true);
-  }
-}
-
-/// one-off requests, instead of calling [Rhttp] directly. [settings] is required so the proxy can't be forgotten:
-/// [NetworkProxyController.rhttpSettings] in the main isolate, the value passed in for other isolates.
-abstract final class NamidaHttp {
-  static Future<HttpTextResponse> get(
-    String url, {
-    required ClientSettings? settings,
-    HttpHeaders? headers,
-    CancelToken? cancelToken,
-  }) {
-    return Rhttp.get(
-      url,
-      settings: settings,
-      headers: headers,
-      cancelToken: cancelToken,
-    );
-  }
-
-  static Future<HttpBytesResponse> getBytes(
-    String url, {
-    required ClientSettings? settings,
-    HttpHeaders? headers,
-    CancelToken? cancelToken,
-  }) {
-    return Rhttp.getBytes(
-      url,
-      settings: settings,
-      headers: headers,
-      cancelToken: cancelToken,
-    );
+    _client.close(force: true);
   }
 }

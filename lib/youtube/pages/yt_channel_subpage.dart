@@ -1,7 +1,12 @@
-import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
+import 'package:jiffy/jiffy.dart';
+import 'package:photo_view/photo_view.dart';
+import 'package:photo_view/photo_view_gallery.dart';
 import 'package:youtipie/class/channels/channel_about_link.dart';
 import 'package:youtipie/class/channels/channel_home_section.dart';
 import 'package:youtipie/class/channels/channel_info.dart';
@@ -13,32 +18,27 @@ import 'package:youtipie/class/execute_details.dart';
 import 'package:youtipie/class/items_sort.dart';
 import 'package:youtipie/class/publish_time.dart';
 import 'package:youtipie/class/result_wrapper/list_wrapper_base.dart';
-import 'package:youtipie/class/search_filters.dart';
 import 'package:youtipie/class/stream_info_item/stream_info_item.dart';
 import 'package:youtipie/class/stream_info_item/stream_info_item_short.dart';
 import 'package:youtipie/class/thumbnail.dart';
 import 'package:youtipie/class/youtipie_feed/channel_info_item.dart';
 import 'package:youtipie/class/youtipie_feed/playlist_basic_info.dart';
 import 'package:youtipie/class/youtipie_feed/playlist_info_item.dart';
+import 'package:youtipie/core/extensions.dart';
 import 'package:youtipie/youtipie.dart';
 
 import 'package:namida/base/pull_to_refresh.dart';
 import 'package:namida/base/youtube_channel_controller.dart';
-import 'package:namida/base/youtube_streams_manager.dart';
-import 'package:namida/class/faudiomodel.dart';
 import 'package:namida/class/route.dart';
 import 'package:namida/controller/connectivity.dart';
 import 'package:namida/controller/edit_delete_controller.dart';
 import 'package:namida/controller/navigator_controller.dart';
-import 'package:namida/controller/scroll_search_controller.dart';
 import 'package:namida/controller/thumbnail_manager.dart';
-import 'package:namida/controller/time_ago_controller.dart';
 import 'package:namida/core/constants.dart';
 import 'package:namida/core/dimensions.dart';
 import 'package:namida/core/enums.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
-import 'package:namida/core/ntheme.dart';
 import 'package:namida/core/translations/language.dart';
 import 'package:namida/core/utils.dart';
 import 'package:namida/packages/three_arched_circle.dart';
@@ -49,7 +49,6 @@ import 'package:namida/youtube/class/youtube_subscription.dart';
 import 'package:namida/youtube/controller/youtube_info_controller.dart';
 import 'package:namida/youtube/controller/youtube_subscriptions_controller.dart';
 import 'package:namida/youtube/pages/yt_playlist_subpage.dart';
-import 'package:namida/youtube/pages/yt_search_results_page.dart';
 import 'package:namida/youtube/widgets/yt_channel_card.dart';
 import 'package:namida/youtube/widgets/yt_history_video_card.dart';
 import 'package:namida/youtube/widgets/yt_playlist_card.dart';
@@ -65,8 +64,6 @@ part 'yt_channel_subpage_videos_tab.dart';
 class YTChannelSubpage extends StatefulWidget with NamidaRouteWidget {
   @override
   RouteType get route => RouteType.YOUTUBE_CHANNEL_SUBPAGE;
-  @override
-  String? get name => channelID;
 
   final String channelID;
   final YoutubeSubscription? sub;
@@ -81,8 +78,7 @@ class _YTChannelSubpageState extends State<YTChannelSubpage> with TickerProvider
   @override
   double get maxDistance => 64.0;
 
-  late final YoutubeSubscription ch =
-      YoutubeSubscriptionsController.inst.availableChannels.value[widget.channelID] ??
+  late final YoutubeSubscription ch = YoutubeSubscriptionsController.inst.availableChannels.value[widget.channelID] ??
       YoutubeSubscription(
         channelID: widget.channelID.splitLast('/'),
         subscribed: false,
@@ -94,7 +90,6 @@ class _YTChannelSubpageState extends State<YTChannelSubpage> with TickerProvider
 
   final _tabsGlobalKeys = <int, GlobalKey>{};
   final _tabLastFetched = <int, DateTime>{};
-  DateTime? _videosTabLastFetched;
 
   final _aboutPageKey = GlobalKey<_YTChannelSubpageAboutState>();
   final _videosPageKey = GlobalKey<_YTChannelVideosTabState>();
@@ -103,7 +98,8 @@ class _YTChannelSubpageState extends State<YTChannelSubpage> with TickerProvider
 
   late final _scrollAnimation = AnimationController(vsync: this, value: 1.0);
 
-  late final _itemsScrollController = NamidaScrollController.create();
+  late final _itemsScrollController = ScrollController();
+  late final _scrollControllersOffsets = <int, double>{};
   int _tabIndex = 0;
 
   GlobalKey<_YTChannelSubpageTabState> _createPageKey<T>(ChannelTab tab) {
@@ -114,54 +110,51 @@ class _YTChannelSubpageState extends State<YTChannelSubpage> with TickerProvider
   int? _setTabsData(YoutiPieChannelPageResult res) {
     _tabsGlobalKeys.clear();
 
+    final length = res.tabs.length;
     int? initiallySelected;
     int? videoTabIndex;
-    int index = 0;
-    for (final tab in res.tabs) {
-      if (tab.initiallySelected) initiallySelected = index;
+    for (int i = 0; i < length; i++) {
+      final tab = res.tabs[i];
+      if (tab.initiallySelected) initiallySelected = i;
 
       if (videoTabIndex == null && tab.isVideosTab()) {
-        videoTabIndex = index;
-        _tabsGlobalKeys[index] = _videosPageKey;
+        videoTabIndex = i;
+        _tabsGlobalKeys[i] = _videosPageKey;
       } else {
-        _tabsGlobalKeys[index] = _createPageKey(tab);
+        _tabsGlobalKeys[i] = _createPageKey(tab);
       }
-      index++;
     }
 
     return initiallySelected ?? videoTabIndex;
   }
 
+  bool _animatedFully = false;
   final _scrollThreshold = 100;
   double _latestAnimation = 1.0;
   void _scrollAnimationListener() {
     if (_isAboutTab()) return;
-    _scrollAnimationFinalizer();
-  }
 
-  void _scrollAnimationFinalizer() {
     final scroll = _itemsScrollController.positions.lastOrNull;
-    double? position = scroll?.pixels;
-    final double newValue;
-    if (position == null) {
-      final p = _scrollAnimation.value;
-      // final p = (position - _scrollThreshold) / 100;
-      final pc = (1 - p).clampDouble(0.0, 1.0);
-      newValue = pc > 0.5 ? 1.0 : 0.0;
-    } else if (position >= _scrollThreshold) {
-      newValue = 0.0;
-    } else if (position <= 0) {
-      newValue = 1.0;
-    } else {
-      return;
+    if (scroll != null) {
+      final isDownwards = scroll.userScrollDirection == ScrollDirection.reverse;
+      double position = scroll.pixels;
+      position += _scrollControllersOffsets[_tabIndex] ?? 0; // this also important to prevent jumping
+
+      final p = (position - _scrollThreshold) / 100;
+      final pc = (1 - p).clamp(0.0, 1.0);
+      if (isDownwards && pc > 0 && pc > _latestAnimation) return; // prevent jumping from hidden to visible (after switching to new tab)
+
+      if (!_animatedFully) {
+        _latestAnimation = pc;
+        _scrollAnimation.animateTo(pc, duration: Duration.zero);
+      }
+
+      if (pc == 0.0 || pc == 1.0) {
+        _animatedFully = true;
+      } else {
+        _animatedFully = false;
+      }
     }
-    if (_latestAnimation == newValue) return;
-    _latestAnimation = newValue;
-    _scrollAnimation.animateTo(
-      newValue,
-      duration: const Duration(milliseconds: 500),
-      curve: Curves.fastLinearToSlowEaseIn,
-    );
   }
 
   bool _isAboutTab() {
@@ -171,7 +164,32 @@ class _YTChannelSubpageState extends State<YTChannelSubpage> with TickerProvider
   @override
   void initState() {
     super.initState();
-    _initValues();
+
+    final channelInfoCache = YoutubeInfoController.channel.fetchChannelInfoSync(ch.channelID);
+    if (channelInfoCache != null) {
+      _channelInfoSubButton.value = channelInfoCache;
+      _channelInfo = channelInfoCache;
+      final tabToBeSelected = _setTabsData(channelInfoCache);
+      if (tabToBeSelected != null) _tabIndex = tabToBeSelected;
+      _fetchCurrentTab(channelInfoCache);
+    } else {
+      _tabsGlobalKeys[0] = _videosPageKey;
+    }
+
+    // -- always get new info.
+    YoutubeInfoController.channel.fetchChannelInfo(channelId: ch.channelID, details: ExecuteDetails.forceRequest()).then(
+      (value) {
+        if (value != null) {
+          _channelInfoSubButton.value = value;
+          final tabToBeSelected = _setTabsData(value);
+          refreshState(() {
+            if (_tabIndex == 0 && tabToBeSelected != null) _tabIndex = tabToBeSelected; // only set if tab wasnt changed
+            _channelInfo = value;
+          });
+          onRefresh(() => _fetchCurrentTab(value, forceRequest: true), forceProceed: true);
+        }
+      },
+    );
 
     _itemsScrollController.addListener(_scrollAnimationListener);
   }
@@ -186,46 +204,16 @@ class _YTChannelSubpageState extends State<YTChannelSubpage> with TickerProvider
     super.dispose();
   }
 
-  void _initValues() async {
-    final channelInfoCache = await YoutubeInfoController.channel.fetchChannelInfoCache(ch.channelID);
-    refreshState(
-      () {
-        if (channelInfoCache != null) {
-          _channelInfoSubButton.value = channelInfoCache;
-          _channelInfo = channelInfoCache;
-          final tabToBeSelected = _setTabsData(channelInfoCache);
-          if (tabToBeSelected != null) _tabIndex = tabToBeSelected;
-        } else {
-          _tabsGlobalKeys[0] = _videosPageKey;
-        }
-      },
-    );
-
-    // -- always get new info.
-    YoutubeInfoController.channel.fetchChannelInfo(channelId: ch.channelID, details: ExecuteDetails.kForceRequest).then(
-      (valueNull) {
-        final value = valueNull ?? channelInfoCache;
-
-        if (value != null) {
-          _channelInfoSubButton.value = value;
-          final tabToBeSelected = _setTabsData(value);
-          refreshState(() {
-            if (_tabIndex == 0 && tabToBeSelected != null) _tabIndex = tabToBeSelected; // only set if tab wasnt changed
-            _channelInfo = value;
-          });
-        }
-      },
-    );
-  }
-
-  Future<void> _refreshCurrentTab(YoutiPieChannelPageResult channelInfo) async {
-    final currentKeyState = _isAboutTab() ? _aboutPageKey.currentState : _tabsGlobalKeys[_tabIndex]?.currentState;
+  Future<void> _fetchCurrentTab(YoutiPieChannelPageResult channelInfo, {bool? forceRequest}) async {
+    if (_tabsGlobalKeys.isEmpty) return;
+    final currentKeyState = _isAboutTab() ? _aboutPageKey : _tabsGlobalKeys[_tabIndex]?.currentState;
+    forceRequest ??= _shouldForceRequestTab(_tabIndex);
     if (currentKeyState is _YTChannelVideosTabState) {
-      await currentKeyState.fetchChannelStreams(channelInfo.id, forceRequest: true);
+      await currentKeyState.fetchChannelStreams(channelInfo, forceRequest: forceRequest);
     } else if (currentKeyState is _YTChannelSubpageTabState) {
-      await currentKeyState.fetchTabAndUpdate(forceRequest: true);
+      await currentKeyState.fetchTabAndUpdate(forceRequest: forceRequest);
     } else if (currentKeyState is _YTChannelSubpageAboutState) {
-      await currentKeyState.fetchAboutAndUpdate(forceRequest: true);
+      await currentKeyState.fetchAboutAndUpdate(forceRequest: forceRequest);
     }
   }
 
@@ -233,13 +221,13 @@ class _YTChannelSubpageState extends State<YTChannelSubpage> with TickerProvider
     return _didEnoughTimePass(_tabLastFetched[tabIndex]);
   }
 
-  bool _shouldForceRequestVideosTab() {
-    return _didEnoughTimePass(_videosTabLastFetched);
-  }
-
   bool _didEnoughTimePass(DateTime? datetime) {
     final diff = datetime?.difference(DateTime.now());
     return diff == null ? true : diff.abs() > const Duration(seconds: 180);
+  }
+
+  File? _getThumbFileForCache(String url, {required bool temp}) {
+    return ThumbnailManager.inst.imageUrlToCacheFile(id: null, url: url, isTemp: temp, type: ThumbnailType.channel);
   }
 
   void _onImageTap({
@@ -247,35 +235,70 @@ class _YTChannelSubpageState extends State<YTChannelSubpage> with TickerProvider
     required String channelID,
     required List<YoutiPieThumbnail> imagesList,
     required bool isPfp,
-    required String heroTag,
-  }) async {
-    final themeColor = context.theme.colorScheme.surface;
-    final urls = <String>[for (final item in imagesList) item.url];
-
+  }) {
+    final files = <(String, File?)>[];
+    imagesList.loop(
+      (item) {
+        File? cf = _getThumbFileForCache(item.url, temp: false);
+        if (cf?.existsSync() == false) cf = _getThumbFileForCache(item.url, temp: true);
+        files.add((item.url, cf));
+      },
+    );
     if (isPfp) {
-      final channelIDFile = await ThumbnailManager.inst.getYoutubeThumbnailFromCache(customUrl: channelID, type: ThumbnailType.channel);
-      if (channelIDFile != null) urls.add(channelID);
+      final cf = _getThumbFileForCache(channelID, temp: false);
+      if (cf != null && cf.existsSync()) files.add((channelID, cf));
     }
-    if (urls.isEmpty) return;
+    if (files.isEmpty) return;
 
-    Future<FArtwork> downloadImage(String url) async {
-      final file = await ThumbnailManager.inst.getYoutubeThumbnailAndCache(customUrl: url, type: ThumbnailType.channel, isImportantInCache: isPfp);
-      return FArtwork(file: file);
-    }
+    int fileIndex = 0;
 
-    final images = <NamidaFullscreenImage>[
-      for (final url in urls)
-        NamidaFullscreenImage(
-          imageFile: () => ThumbnailManager.inst.getYoutubeThumbnailFromCache(customUrl: url, type: ThumbnailType.channel, isTemp: null),
-          fetchImage: () => downloadImage(url),
-          onSave: (imgFile, _) => imgFile == null ? null : EditDeleteController.inst.saveImageToStorage(imgFile),
+    final pageController = PageController(initialPage: fileIndex);
+
+    NamidaNavigator.inst.navigateDialog(
+      scale: 1.0,
+      blackBg: true,
+      dialog: LongPressDetector(
+        onLongPress: () async {
+          final file = files[fileIndex].$2;
+          if (file == null) return;
+          final saveDirPath = await EditDeleteController.inst.saveImageToStorage(file);
+          String title = lang.COPIED_ARTWORK;
+          String subtitle = '${lang.SAVED_IN} $saveDirPath';
+          // ignore: use_build_context_synchronously
+          Color snackColor = context.theme.colorScheme.surface;
+
+          if (saveDirPath == null) {
+            title = lang.ERROR;
+            subtitle = lang.COULDNT_SAVE_IMAGE;
+            snackColor = Colors.red;
+          }
+          snackyy(
+            title: title,
+            message: subtitle,
+            leftBarIndicatorColor: snackColor,
+            altDesign: true,
+            top: false,
+          );
+        },
+        child: PhotoViewGallery.builder(
+          pageController: pageController,
+          onPageChanged: (index) => fileIndex = index,
+          gaplessPlayback: true,
+          backgroundDecoration: const BoxDecoration(color: Colors.transparent),
+          itemCount: files.length,
+          builder: (context, index) {
+            final fileWKey = files[index];
+            final file = fileWKey.$2;
+            return PhotoViewGalleryPageOptions(
+              heroAttributes: PhotoViewHeroAttributes(tag: _getHeroTag(channelID, isPfp, fileWKey.$1)),
+              tightMode: true,
+              minScale: PhotoViewComputedScale.contained,
+              filterQuality: FilterQuality.high,
+              imageProvider: file != null ? FileImage(file) : NetworkImage(fileWKey.$1),
+            );
+          },
         ),
-    ];
-    NamidaArtworkFullscreen.open(
-      images: images,
-      initialIndex: 0,
-      heroTag: heroTag,
-      themeColor: () => themeColor,
+      ),
     );
   }
 
@@ -289,9 +312,6 @@ class _YTChannelSubpageState extends State<YTChannelSubpage> with TickerProvider
 
   @override
   Widget build(BuildContext context) {
-    final showSubpageInfoAtSide = Dimensions.inst.showSubpageInfoAtSideContext(context);
-    final maxWidth = Dimensions.inst.availableAppContentWidthContext(context);
-
     final channelInfo = _channelInfo;
     final channelID = channelInfo?.id ?? ch.channelID;
 
@@ -309,151 +329,43 @@ class _YTChannelSubpageState extends State<YTChannelSubpage> with TickerProvider
     final bannerUrl = banner?.url;
     double bannerHeight;
     if (banner != null) {
-      bannerHeight = banner.height / (banner.width / maxWidth);
+      bannerHeight = banner.height / (banner.width / context.width);
     } else {
       bannerHeight = 69.0;
     }
     if (bannerHeight.isNaN || bannerHeight.isInfinite) bannerHeight = 69.0;
-    bannerHeight = bannerHeight.withMaximum(context.height * 0.2);
 
     final subsCount = channelInfo?.subscribersCount;
     final subsCountText = channelInfo?.subscribersCountText;
 
-    final bannerHeroTag = _getHeroTag(channelID, false, bannerUrl);
     final bannerWidget = TapDetector(
       onTap: () => _onImageTap(
         context: context,
         channelID: channelID,
         imagesList: banners,
         isPfp: false,
-        heroTag: bannerHeroTag,
       ),
       child: NamidaHero(
-        tag: bannerHeroTag,
+        tag: _getHeroTag(channelID, false, bannerUrl),
         child: YoutubeThumbnail(
           type: ThumbnailType.channel, // banner akshully
           key: Key('${channelID}_$bannerUrl'),
-          width: maxWidth,
-          height: bannerHeight,
+          width: context.width,
           compressed: false,
           isImportantInCache: false,
           customUrl: bannerUrl,
           borderRadius: 0,
-          disableBlurBgSizeShrink: true,
           displayFallbackIcon: false,
-          fit: BoxFit.fitWidth, // sadly BoxFit.contain won't look so good when shrinked (either by max height or dynamic height)
-          alignment: Alignment.centerLeft,
+          height: bannerHeight,
         ),
       ),
     );
 
-    var pfpImageWidth = (maxWidth * 0.18).withMaximum(context.height * 0.3);
-    if (showSubpageInfoAtSide) {
-      pfpImageWidth = pfpImageWidth.withMaximum(Dimensions.inst.sideInfoMaxWidth * 0.8);
-    }
-    final pfpHeroTag = _getHeroTag(channelID, true, pfp);
-    final pfpImageWidget = TapDetector(
-      onTap: () => _onImageTap(
-        context: context,
-        channelID: channelID,
-        imagesList: pfps,
-        isPfp: true,
-        heroTag: pfpHeroTag,
-      ),
-      child: NamidaHero(
-        tag: pfpHeroTag,
-        child: YoutubeThumbnail(
-          type: ThumbnailType.channel,
-          key: Key('${channelID}_$pfp'),
-          width: pfpImageWidth,
-          isImportantInCache: true,
-          customUrl: pfp,
-          isCircle: true,
-          compressed: false,
-          fit: BoxFit.contain,
-        ),
-      ),
-    );
-
-    final txtInfoWidget = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: showSubpageInfoAtSide ? CrossAxisAlignment.center : CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 2.0),
-          child: NamidaText(
-            channelInfo?.title ?? ch.title,
-            style: NText.large,
-          ),
-        ),
-        showSubpageInfoAtSide ? const SizedBox(height: 8.0) : const SizedBox(height: 4.0),
-        NamidaText(
-          subsCountText ?? (subsCount == null ? '? ${lang.subscribers}' : subsCount.displaySubscribersKeywordShort),
-          style: const NText(.medium, size: .s12),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ],
-    );
-
-    final subscribeButtonWidget = YTSubscribeButton(
-      channelID: channelID,
-      mainChannelInfo: _channelInfoSubButton,
-    );
-
-    Future<void> searchUploadsByDate({required bool isAfter}) async {
-      final date = await showYTSearchDateDialog(title: isAfter ? lang.isAfter : lang.isBefore);
-      if (date == null) return;
-      ScrollSearchController.inst.openYoutubeSearch(
-        '"${channelInfo?.title ?? ch.title}"',
-        filters: YoutiPieSearchFilters(
-          type: YoutiPieSearchType.video,
-          sort: YoutiPieSearchSort.date,
-          after: isAfter ? date : null,
-          before: isAfter ? null : date,
-        ),
-      );
-    }
-
-    final searchByDateWidget = Builder(
-      builder: (context) {
-        // context needed here
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8.0),
-          child: NamidaIconButton(
-            icon: Broken.calendar_search,
-            iconSize: 22.0,
-            horizontalPadding: 8.0,
-            tooltip: () => lang.generateFromDates,
-            iconColor: NColors.defaultIcon(),
-            onPressed: () {
-              final menu = NamidaPopupWrapper(
-                childrenDefault: () => [
-                  NamidaPopupItem(
-                    icon: Broken.calendar_search,
-                    title: '${lang.isAfter}...',
-                    onTap: () => searchUploadsByDate(isAfter: true),
-                  ),
-                  NamidaPopupItem(
-                    icon: Broken.calendar_search,
-                    title: '${lang.isBefore}...',
-                    onTap: () => searchUploadsByDate(isAfter: false),
-                  ),
-                ],
-              );
-              menu.showPopupMenu(context);
-            },
-          ),
-        );
-      },
-    );
-
-    late final header = AnimatedBuilder(
+    final header = AnimatedBuilder(
       animation: _scrollAnimation,
       builder: (context, _) {
         final p = _scrollAnimation.value;
         return Stack(
-          alignment: Alignment.topLeft,
           children: [
             if (bannerUrl != null)
               SizedBox(
@@ -461,25 +373,64 @@ class _YTChannelSubpageState extends State<YTChannelSubpage> with TickerProvider
                 child: bannerWidget,
               ),
             Padding(
-              padding: (banners.isEmpty ? const EdgeInsets.only(top: 4.0) : EdgeInsets.only(top: (p * bannerHeight * 0.95))),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: context.height * 0.15),
-                child: Row(
-                  children: [
-                    const SizedBox(width: 12.0),
-                    Transform.translate(
-                      offset: banners.isEmpty ? const Offset(0, 0) : Offset(0, p * -bannerHeight * 0.1),
-                      child: pfpImageWidget,
+              padding: (banners.isEmpty ? EdgeInsets.zero : EdgeInsets.only(top: p * bannerHeight * 0.95)),
+              child: Row(
+                children: [
+                  const SizedBox(width: 12.0),
+                  Transform.translate(
+                    offset: banners.isEmpty ? const Offset(0, 0) : Offset(0, p * -bannerHeight * 0.1),
+                    child: TapDetector(
+                      onTap: () => _onImageTap(
+                        context: context,
+                        channelID: channelID,
+                        imagesList: pfps,
+                        isPfp: true,
+                      ),
+                      child: NamidaHero(
+                        tag: _getHeroTag(channelID, true, pfp),
+                        child: YoutubeThumbnail(
+                          type: ThumbnailType.channel,
+                          key: Key('${channelID}_$pfp'),
+                          width: context.width * 0.14,
+                          isImportantInCache: true,
+                          customUrl: pfp,
+                          isCircle: true,
+                          compressed: false,
+                        ),
+                      ),
                     ),
-                    const SizedBox(width: 6.0),
-                    Expanded(
-                      child: txtInfoWidget,
+                  ),
+                  const SizedBox(width: 6.0),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(left: 2.0),
+                          child: Text(
+                            channelInfo?.title ?? ch.title,
+                            style: context.textTheme.displayLarge,
+                          ),
+                        ),
+                        const SizedBox(height: 4.0),
+                        Text(
+                          subsCountText ?? (subsCount == null ? '? ${lang.SUBSCRIBERS}' : subsCount.displaySubscribersKeywordShort),
+                          style: context.textTheme.displayMedium?.copyWith(
+                            fontSize: 12.0,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 4.0),
-                    subscribeButtonWidget,
-                    const SizedBox(width: 12.0),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 4.0),
+                  YTSubscribeButton(
+                    channelID: channelID,
+                    mainChannelInfo: _channelInfoSubButton,
+                  ),
+                  const SizedBox(width: 12.0),
+                ],
               ),
             ),
           ],
@@ -487,157 +438,92 @@ class _YTChannelSubpageState extends State<YTChannelSubpage> with TickerProvider
       },
     );
 
-    Widget finalChild = Listener(
-      onPointerMove: (event) => _itemsScrollController.hasClients ? onPointerMove(_itemsScrollController, event) : null,
-      onPointerUp: (_) => channelInfo == null ? null : onRefresh(() => _refreshCurrentTab(channelInfo)),
-      onPointerCancel: (_) => onVerticalDragFinish(),
-      child: Stack(
-        alignment: Alignment.topCenter,
-        children: [
-          Column(
-            children: [
-              if (!showSubpageInfoAtSide) header,
-              const SizedBox(height: 4.0),
-              Expanded(
-                child: NamidaTabView(
-                  key: Key("${_tabIndex}_${_tabsGlobalKeys.length}"),
-                  reportIndexChangedOnInit: false,
-                  isScrollable: true,
-                  compact: true,
-                  trailing: searchByDateWidget,
-                  tabs: [
-                    if (channelInfo != null) ...channelInfo.tabs.map((e) => e.title) else lang.videos,
-                    lang.about,
-                  ],
-                  initialIndex: _tabIndex,
-                  onIndexChanged: (index) {
-                    try {
-                      _scrollAnimationFinalizer();
-                    } catch (_) {}
+    return BackgroundWrapper(
+      child: Listener(
+        onPointerMove: (event) => _itemsScrollController.hasClients ? onPointerMove(_itemsScrollController, event) : null,
+        onPointerUp: (_) => channelInfo == null ? null : onRefresh(() => _fetchCurrentTab(channelInfo, forceRequest: true)),
+        onPointerCancel: (_) => onVerticalDragFinish(),
+        child: Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            Column(
+              children: [
+                header,
+                const SizedBox(height: 4.0),
+                Expanded(
+                  child: NamidaTabView(
+                    key: Key("${_tabIndex}_${_tabsGlobalKeys.length}"),
+                    reportIndexChangedOnInit: false,
+                    isScrollable: true,
+                    compact: true,
+                    tabs: [
+                      if (channelInfo != null) ...channelInfo.tabs.map((e) => e.title) else lang.VIDEOS,
+                      lang.ABOUT,
+                    ],
+                    initialIndex: _tabIndex,
+                    onIndexChanged: (index) {
+                      try {
+                        _scrollControllersOffsets[_tabIndex] ??= _itemsScrollController.offset;
+                      } catch (_) {}
 
-                    _tabIndex = index;
+                      _tabIndex = index;
+                      if (channelInfo != null) _fetchCurrentTab(channelInfo);
 
-                    if (_isAboutTab()) {
-                      if (_scrollAnimation.value < 1.0) {
-                        _scrollAnimation.animateTo(
-                          1.0,
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.fastEaseInToSlowEaseOut,
-                        );
-                      }
-                    }
-                  },
-                  children: [
-                    if (channelInfo != null)
-                      ...channelInfo.tabs.mapIndexed((e, i) {
-                        if (e.isVideosTab()) {
-                          return YTChannelVideosTab(
-                            key: _tabsGlobalKeys[i],
-                            scrollController: _itemsScrollController,
-                            channelInfo: _channelInfo,
-                            localChannel: ch,
-                            tabFetcher: (fetch) => onRefresh(fetch, forceProceed: true),
-                            shouldForceRequest: _shouldForceRequestVideosTab,
-                            onSuccessFetch: () => _videosTabLastFetched = DateTime.now(),
+                      if (_isAboutTab()) {
+                        if (_scrollAnimation.value < 1.0) {
+                          _scrollAnimation.animateTo(
+                            1.0,
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.fastEaseInToSlowEaseOut,
                           );
                         }
-                        return YTChannelSubpageTab(
-                          key: _tabsGlobalKeys[i],
+                      }
+                    },
+                    children: [
+                      if (channelInfo != null)
+                        ...channelInfo.tabs.mapIndexed((e, i) {
+                          if (e.isVideosTab()) {
+                            return YTChannelVideosTab(
+                              key: _tabsGlobalKeys[i],
+                              scrollController: _itemsScrollController,
+                              channelInfo: _channelInfo,
+                              localChannel: ch,
+                            );
+                          }
+                          return YTChannelSubpageTab(
+                            key: _tabsGlobalKeys[i],
+                            scrollController: _itemsScrollController,
+                            channelId: channelID,
+                            tab: e,
+                            tabFetcher: (fetch) => onRefresh(fetch, forceProceed: true),
+                            onSuccessFetch: () => _tabLastFetched[i] = DateTime.now(),
+                            shouldForceRequest: () => _shouldForceRequestTab(i),
+                          );
+                        })
+                      else
+                        YTChannelVideosTab(
                           scrollController: _itemsScrollController,
-                          channelId: channelID,
-                          tab: e,
-                          tabFetcher: (fetch) => onRefresh(fetch, forceProceed: true),
-                          onSuccessFetch: () => _tabLastFetched[i] = DateTime.now(),
-                          shouldForceRequest: () => _shouldForceRequestTab(i),
-                        );
-                      })
-                    else
-                      YTChannelVideosTab(
+                          channelInfo: _channelInfo,
+                          localChannel: ch,
+                        ),
+                      YTChannelSubpageAbout(
+                        key: _aboutPageKey,
                         scrollController: _itemsScrollController,
-                        channelInfo: _channelInfo,
-                        localChannel: ch,
+                        channelId: channelID,
+                        channelInfo: () => channelInfo,
                         tabFetcher: (fetch) => onRefresh(fetch, forceProceed: true),
-                        shouldForceRequest: _shouldForceRequestVideosTab,
-                        onSuccessFetch: () => _videosTabLastFetched = DateTime.now(),
-                      ),
-                    YTChannelSubpageAbout(
-                      key: _aboutPageKey,
-                      scrollController: _itemsScrollController,
-                      channelId: channelID,
-                      channelInfo: () => channelInfo,
-                      tabFetcher: (fetch) => onRefresh(fetch, forceProceed: true),
-                      onSuccessFetch: () => _aboutPageLastFetched = DateTime.now(),
-                      shouldForceRequest: () => _didEnoughTimePass(_aboutPageLastFetched),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          pullToRefreshWidget,
-        ],
-      ),
-    );
-
-    if (showSubpageInfoAtSide) {
-      finalChild = Column(
-        children: [
-          if (bannerUrl != null)
-            AnimatedBuilder(
-              animation: _scrollAnimation,
-              builder: (context, _) {
-                final p = _scrollAnimation.value;
-                return SizedBox(
-                  height: p * bannerHeight,
-                  child: bannerWidget,
-                );
-              },
-            ),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: pfpImageWidth * 1.4,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: AnimatedBuilder(
-                      animation: _scrollAnimation,
-                      builder: (context, _) {
-                        final p = _scrollAnimation.value;
-                        final topOffset = (1.0 - p) * 12.0;
-                        return Transform.translate(
-                          offset: banners.isEmpty ? Offset(0, topOffset) : Offset(0, (p * -bannerHeight * 0.35) + topOffset),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              pfpImageWidget,
-                              const SizedBox(height: 8.0),
-                              txtInfoWidget,
-                              const SizedBox(height: 12.0),
-                              subscribeButtonWidget,
-                              const SizedBox(height: 6.0),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+                        onSuccessFetch: () => _aboutPageLastFetched = DateTime.now(),
+                        shouldForceRequest: () => _didEnoughTimePass(_aboutPageLastFetched),
+                      )
+                    ],
                   ),
                 ),
-                Expanded(child: finalChild),
               ],
             ),
-          ),
-        ],
-      );
-    }
-
-    finalChild = BackgroundWrapper(
-      child: finalChild,
+            pullToRefreshWidget,
+          ],
+        ),
+      ),
     );
-
-    return finalChild;
   }
 }

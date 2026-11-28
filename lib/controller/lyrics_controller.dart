@@ -3,41 +3,25 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 
+import 'package:http/http.dart' as http;
 import 'package:lrc/lrc.dart';
-import 'package:namico_db_wrapper/namico_db_wrapper.dart';
-import 'package:package_info_plus/package_info_plus.dart';
-import 'package:rhttp/rhttp.dart';
 
-import 'package:namida/class/fuzzy_matcher.dart';
+import 'package:namida/base/ports_provider.dart';
 import 'package:namida/class/http_response_wrapper.dart';
 import 'package:namida/class/lyrics.dart';
 import 'package:namida/class/track.dart';
-import 'package:namida/controller/indexer_controller.dart';
-import 'package:namida/controller/lyrics_integrations.dart';
 import 'package:namida/controller/lyrics_search_utils/lrc_search_details.dart';
 import 'package:namida/controller/lyrics_search_utils/lrc_search_utils_base.dart';
-import 'package:namida/controller/music_web_server/music_web_server_base.dart';
-import 'package:namida/controller/navigator_controller.dart';
-import 'package:namida/controller/network_proxy_controller.dart';
-import 'package:namida/controller/player_controller.dart';
 import 'package:namida/controller/settings_controller.dart';
-import 'package:namida/controller/tagger_controller.dart';
 import 'package:namida/controller/wakelock_controller.dart';
-import 'package:namida/core/constants.dart';
 import 'package:namida/core/enums.dart';
 import 'package:namida/core/extensions.dart';
-import 'package:namida/core/icon_fonts/broken_icons.dart';
-import 'package:namida/core/ntheme.dart';
-import 'package:namida/core/translations/language.dart';
 import 'package:namida/core/utils.dart';
-import 'package:namida/main.dart';
 import 'package:namida/packages/lyrics_lrc_parsed_view.dart';
-import 'package:namida/ui/widgets/custom_widgets.dart';
 import 'package:namida/youtube/class/youtube_id.dart';
 
 class Lyrics {
@@ -45,477 +29,201 @@ class Lyrics {
   static final Lyrics _instance = Lyrics._internal();
   Lyrics._internal();
 
-  static final _htmlTagRegex = RegExp(r'<[^>]*>');
+  final textScrollController = ScrollController(keepScrollOffset: true);
 
-  final textScrollController = NamidaScrollController.create(keepScrollOffset: true);
-
-  final lrcViewKey = GlobalKey<LyricsLRCParsedViewState>();
-
-  /// the miniplayer lyrics overlay's animated visibility (0..1).
-  final lrcOverlayVisibility = ValueNotifier<double>(0.0);
+  GlobalKey<LyricsLRCParsedViewState>? lrcViewKey;
   final lrcViewKeyFullscreen = GlobalKey<LyricsLRCParsedViewState>();
 
-  final currentLyricsText = LrcText.empty.obs;
+  final currentLyricsText = ''.obs;
   final currentLyricsLRC = Rxn<Lrc>();
   final lyricsCanBeAvailable = true.obs;
-  final isResolvingLyrics = false.obs;
 
-  bool get _lyricsViewsEnabled => settings.enableLyrics.value || settings.enableSimpleLyricsLine.value;
-  bool get _lyricsEnabled => _lyricsViewsEnabled || LyricsIntegrations.isActive;
-  EmbeddedLyricsPriority get _embeddedLyricsPriority => settings.embeddedLyricsPriority.value;
+  Playable? _currentItem;
+
+  bool get _lyricsEnabled => settings.enableLyrics.value;
+  bool get _canDisplayLRCForYoutubeID => settings.youtube.youtubeStyleMiniplayer.value == false;
+  bool get _lyricsPrioritizeEmbedded => settings.prioritizeEmbeddedLyrics.value;
   LyricsSource get _lyricsSource => settings.lyricsSource.value;
 
   final _lrcSearchManager = _LRCSearchManager();
 
-  /// items that had nothing online, to not search again each time they play.
-  final _notFoundOnlineMS = <Object, int>{};
-  static const _kNotFoundOnlineRetryMS = 6 * 60 * 60 * 1000;
-
-  static Object _onlineLookupKey(Playable item) {
-    if (item is Selectable) return item.track;
-    if (item is YoutubeID) return item.id;
-    return item;
-  }
-
-  bool _wasNotFoundOnlineRecently(Object lookupKey) {
-    final notFoundMS = _notFoundOnlineMS[lookupKey];
-    if (notFoundMS == null) return false;
-    final elapsedMS = DateTime.now().millisecondsSinceEpoch - notFoundMS;
-    return elapsedMS < _kNotFoundOnlineRetryMS;
-  }
-
-  void _updateWidgets(Lrc? lrc, LrcText? txt) {
+  void _updateWidgets(Lrc? lrc) {
     WakelockController.inst.updateLRCStatus(lrc != null);
-    for (final view in LyricsLRCParsedViewState.mountedViews) {
-      view.fillLists(lrc, txt);
-    }
+    lrcViewKey?.currentState?.fillLists(lrc);
+    lrcViewKeyFullscreen.currentState?.fillLists(lrc);
   }
 
-  /// shows [lrc] in the lyrics views until the next [updateLyrics].
-  void previewLyrics(Lrc lrc) {
-    currentLyricsText.value = LrcText.empty;
-    currentLyricsLRC.value = lrc;
-    _updateWidgets(lrc, null);
-  }
-
-  void copyLine(String text) {
-    NamidaUtils.copyToClipboard(content: text, maxLinesMessage: 2);
-  }
-
-  void resetLyrics({bool hide = true}) {
-    currentLyricsText.value = LrcText.empty;
+  void resetLyrics() {
+    _currentItem = null;
+    currentLyricsText.value = '';
     currentLyricsLRC.value = null;
-    isResolvingLyrics.value = false;
     WakelockController.inst.updateLRCStatus(false);
-    for (final view in LyricsLRCParsedViewState.mountedViews) {
-      view.clearLists(hide: hide);
-    }
-  }
-
-  /// timestamps multiplier for spedup/slowed/nightcore versions, 0 means no stretching.
-  double getStretchMultiplier(Lrc lrc) => getStretchMultiplierFor(lrc.length, _getCurrentItemDurationMS());
-
-  static double getStretchMultiplierFor(String? lengthText, int itemDurationMS) {
-    if (lengthText == null || lengthText.isEmpty) return 0.0;
-    if (!settings.stretchLyricsDuration.value) return 0.0;
-    final lyricsDurationMicro = LrcParser.parseTimestamp(lengthText)?.inMicroseconds;
-    if (lyricsDurationMicro == null || lyricsDurationMicro <= 0) return 0.0;
-    return itemDurationMS * 1000 / lyricsDurationMicro;
-  }
-
-  /// value of the `[length:]` tag, [getStretchMultiplier] compares it to the item duration.
-  static String formatLengthTag(int milliseconds) {
-    final duration = Duration(milliseconds: milliseconds);
-    final min = duration.inMinutes;
-    final sec = duration.inSeconds.remainder(60);
-    final ms = milliseconds.remainder(1000);
-    return '${_pad2(min)}:${_pad2(sec)}.${ms.toString().padLeft(3, '0')}';
-  }
-
-  static String _pad2(int n) => n.toString().padLeft(2, '0');
-
-  int _getCurrentItemDurationMS() {
-    final playerDurationMS = Player.inst.currentItemDuration.value?.inMilliseconds ?? 0;
-    if (playerDurationMS != 0) return playerDurationMS;
-    final current = Player.inst.currentItem.value;
-    if (current is Selectable) return current.track.durationMS;
-    if (current is YoutubeID) return Player.inst.getCurrentVideoDuration.inMilliseconds;
-    return 0;
+    lrcViewKey?.currentState?.clearLists();
+    lrcViewKeyFullscreen.currentState?.clearLists();
   }
 
   Future<void> updateLyrics(Playable item) async {
-    await _updateLyrics(item);
-    if (_lyricsViewsEnabled && !settings.tutorial.lyricsFullscreenTipSeen.value) {
-      if (currentLyricsLRC.value != null || currentLyricsText.value.text.isNotEmpty) {
-        snackyy(
-          message: lang.longPressTheLyricsToEnterFullscreen,
-          top: false,
-          displayDuration: SnackDisplayDuration.tutorial,
-          icon: Broken.book_saved,
-          button: SnackbarButton(
-            text: lang.done,
-            function: () => settings.tutorial.lyricsFullscreenTipSeen.save(true),
-          ),
-        );
-      }
-    }
-  }
-
-  String _cleanPlainLyrics(String lyrics) {
-    return LrcParser.cleanPlainLyrics(lyrics);
-  }
-
-  /// The view is only hidden once the lookup settles with nothing, otherwise a hide & show would
-  /// cross-fade over each other whenever the new lyrics arrive right away (cached/device ones do).
-  Future<void> _updateLyrics(Playable item) async {
-    resetLyrics(hide: false);
-    bool checkInterrupted() => Player.inst.currentItem.value != item;
+    resetLyrics();
+    _currentItem = item;
+    bool checkInterrupted() => _currentItem != item;
 
     try {
       textScrollController.jumpTo(0);
     } catch (_) {}
+    lrcViewKey = GlobalKey<LyricsLRCParsedViewState>();
 
     lyricsCanBeAvailable.value = true;
-    isResolvingLyrics.value = true;
+    if (!_lyricsEnabled) return;
+    if (item is YoutubeID && !_canDisplayLRCForYoutubeID) return;
 
-    final resolved = await _resolveLyrics(item, checkInterrupted);
-    if (resolved == null || checkInterrupted()) return;
+    final LrcSearchUtils? lrcUtils = LrcSearchUtils.fromPlayable(item);
 
-    final lrc = resolved.lrc;
-    final txt = resolved.txt;
-    if (lrc != null) {
-      currentLyricsLRC.value = lrc;
-    } else if (txt != null) {
-      currentLyricsText.value = txt;
-    } else if (!resolved.canBeAvailable) {
+    if (lrcUtils == null) return;
+
+    final embedded = lrcUtils.embeddedLyrics;
+    if (_lyricsPrioritizeEmbedded && embedded != '') {
+      final lrc = embedded.parseLRC();
+      if (lrc != null && lrc.lyrics.isNotEmpty) {
+        currentLyricsLRC.value = lrc;
+        _updateWidgets(lrc);
+      } else {
+        currentLyricsText.value = embedded;
+        _updateWidgets(null);
+      }
+      return;
+    }
+
+    /// 1. device lrc
+    /// 2. cached lrc
+    /// 3. track embedded lrc
+    /// 4. database.
+    final lrcLyrics = await _fetchLRCBasedLyrics(lrcUtils, embedded, _lyricsSource);
+
+    if (checkInterrupted()) return;
+
+    if (lrcLyrics.$1 != null) {
+      currentLyricsLRC.value = lrcLyrics.$1;
+      _updateWidgets(lrcLyrics.$1);
+      return;
+    } else if (lrcLyrics.$2 != null) {
+      currentLyricsText.value = lrcLyrics.$2 ?? '';
+      _updateWidgets(null);
+      return;
+    }
+
+    if (checkInterrupted()) return;
+
+    /// 1. cached txt lyrics
+    /// 2. track embedded txt
+    /// 3. google search
+    final textLyrics = await _fetchTextBasedLyrics(lrcUtils, embedded, _lyricsSource);
+
+    if (checkInterrupted()) return;
+
+    if (textLyrics != '') {
+      currentLyricsText.value = textLyrics;
+    } else {
       lyricsCanBeAvailable.value = false;
     }
-    isResolvingLyrics.value = false;
-    _updateWidgets(lrc, txt);
   }
 
-  final _serverTracksWithoutLyrics = <String>{};
-
-  /// a server track missing them asks its server once, then keeps them as its embedded lyrics.
-  Future<String> _getEmbeddedLyrics(Playable item, LrcSearchUtils lrcUtils) async {
-    final embedded = lrcUtils.embeddedLyrics;
-    if (embedded.isNotEmpty) return embedded;
-    if (item is! Selectable) return embedded;
-    final track = item.track;
-    if (!track.isNetwork) return embedded;
-    final path = track.path;
-    if (_serverTracksWithoutLyrics.contains(path)) return embedded;
-    final serverLyrics = await MusicWebServer.baseUrlToLyrics(path);
-    if (serverLyrics == null) return embedded;
-    if (serverLyrics.isEmpty) {
-      _serverTracksWithoutLyrics.add(path);
-    } else {
-      Indexer.inst.updateTrackLyrics(track, serverLyrics);
-    }
-    return serverLyrics;
-  }
-
-  static const _LyricsResolveResult _noLyrics = (lrc: null, txt: null, canBeAvailable: true);
-  static const _LyricsResolveResult _unavailableLyrics = (lrc: null, txt: null, canBeAvailable: false);
-
-  /// null when interrupted.
-  Future<_LyricsResolveResult?> _resolveLyrics(Playable item, bool Function() checkInterrupted) async {
-    if (!_lyricsEnabled) return _noLyrics;
-
-    final LrcSearchUtils? lrcUtils = await LrcSearchUtils.fromPlayable(item);
-
-    if (lrcUtils == null) return _noLyrics;
-    if (checkInterrupted()) return null;
-
-    final embedded = await _getEmbeddedLyrics(item, lrcUtils);
-    if (checkInterrupted()) return null;
-    if (LrcSearchUtils.isIgnoreMarker(embedded)) return _noLyrics;
-
-    final local = await pickLocalLyrics(lrcUtils, embedded);
-    final embeddedLrc = local.embeddedLrc;
-    if (embeddedLrc != null) return (lrc: embeddedLrc, txt: null, canBeAvailable: true);
-    final localLyrics = local.isEmbedded ? embedded : await local.file?.readLrcString();
-    if (localLyrics != null) {
-      if (LrcSearchUtils.isIgnoreMarker(localLyrics)) return _unavailableLyrics;
-      return _parseLocalLyrics(localLyrics);
-    }
-
-    final source = _lyricsSource;
-    final lookupKey = _onlineLookupKey(item);
-    final canSearchOnline = source != LyricsSource.local && !_wasNotFoundOnlineRecently(lookupKey);
-    if (!canSearchOnline) return _unavailableLyrics;
-    if (lrcUtils.isInstrumental()) return _unavailableLyrics;
-
-    // -- nothing local, hide now instead of holding an empty overlay for the whole network request.
-    if (checkInterrupted()) return null;
-    _updateWidgets(null, null);
-
-    /// 1. database
-    /// 2. google search
-    final lrcLyrics = await _fetchLRCBasedLyrics(lrcUtils, source);
-
-    if (checkInterrupted()) return null;
-
-    if (lrcLyrics.isInstrumental) {
-      _notFoundOnlineMS[lookupKey] = DateTime.now().millisecondsSinceEpoch;
-      return _unavailableLyrics;
-    }
-
-    final lrc = lrcLyrics.lrc;
-    if (lrc != null) return (lrc: lrc, txt: null, canBeAvailable: true);
-    final lrcAsText = lrcLyrics.txt;
-    if (lrcAsText != null) return (lrc: null, txt: LrcText.fromText(_cleanPlainLyrics(lrcAsText)), canBeAvailable: true);
-
-    final textLyrics = await _fetchTextBasedLyrics(lrcUtils, source);
-
-    if (checkInterrupted()) return null;
-
-    final text = textLyrics.txt;
-    if (text != '') return (lrc: null, txt: LrcText.fromText(_cleanPlainLyrics(text)), canBeAvailable: true);
-
-    final didSearchFail = lrcLyrics.didSearchFail || textLyrics.didSearchFail;
-    if (!didSearchFail) _notFoundOnlineMS[lookupKey] = DateTime.now().millisecondsSinceEpoch;
-    return _unavailableLyrics;
-  }
-
-  static const LocalLyricsPick _noLocalLyrics = (file: null, isEmbedded: false, isEmbeddedPrioritized: false, embeddedLrc: null);
-  static const LocalLyricsPick _embeddedLocalLyrics = (file: null, isEmbedded: true, isEmbeddedPrioritized: false, embeddedLrc: null);
-  static const LocalLyricsPick _prioritizedEmbeddedLocalLyrics = (file: null, isEmbedded: true, isEmbeddedPrioritized: true, embeddedLrc: null);
-
-  /// the local lyrics [updateLyrics] shows before searching online, [embedded] can be newer than the ones in [lrcUtils].
-  ///
-  /// 1. track embedded, when prioritized (only synced ones with [EmbeddedLyricsPriority.onlyWhenSynced], already parsed into `embeddedLrc`)
-  /// 2. cached/device lrc, the location lyrics are saved in goes first
-  /// 3. track embedded
-  /// 4. cached/device txt
-  Future<LocalLyricsPick> pickLocalLyrics(LrcSearchUtils lrcUtils, String embedded) async {
-    if (LrcSearchUtils.isIgnoreMarker(embedded)) return _noLocalLyrics;
-    final hasEmbedded = embedded != '';
-    if (hasEmbedded) {
-      switch (_embeddedLyricsPriority) {
-        case EmbeddedLyricsPriority.off:
-          break;
-        case EmbeddedLyricsPriority.onlyWhenSynced:
-          final embeddedLrc = embedded.parseLRC();
-          if (embeddedLrc != null) return (file: null, isEmbedded: true, isEmbeddedPrioritized: true, embeddedLrc: embeddedLrc);
-        case EmbeddedLyricsPriority.always:
-          return _prioritizedEmbeddedLocalLyrics;
-      }
-    }
-    if (_lyricsSource == LyricsSource.internet) return _noLocalLyrics;
-
-    final files = await lrcUtils.firstLyricsFiles(includeTxt: !hasEmbedded);
-    final lrc = files.lrc;
-    if (lrc != null) return (file: lrc, isEmbedded: false, isEmbeddedPrioritized: false, embeddedLrc: null);
-    if (hasEmbedded) return _embeddedLocalLyrics;
-    return (file: files.txt, isEmbedded: false, isEmbeddedPrioritized: false, embeddedLrc: null);
-  }
-
-  _LyricsResolveResult _parseLocalLyrics(String lyrics) {
-    final lrc = lyrics.parseLRC();
-    if (lrc != null && lrc.lyrics.isNotEmpty) return (lrc: lrc, txt: null, canBeAvailable: true);
-    final cleanLyrics = _cleanPlainLyrics(lyrics);
-    final txt = LrcText.fromText(cleanLyrics);
-    return (lrc: null, txt: txt, canBeAvailable: true);
-  }
-
-  Future<LyricsInternetSearchResult> searchLRCLyricsFromInternet({
-    required LrcSearchUtils lrcUtils,
-    String? customQuery,
-    bool allProviders = false,
-    void Function(List<LyricsModel> lyrics)? onPartial,
-  }) async {
+  Future<List<LyricsModel>> searchLRCLyricsFromInternet({required LrcSearchUtils lrcUtils, String? customQuery}) async {
     final searchTries = lrcUtils.searchDetailsQueries();
-    if (searchTries.isEmpty) {
-      customQuery ??= lrcUtils.initialSearchTextHint;
-      if (customQuery.isEmpty) return (lyrics: <LyricsModel>[], failedProviders: <LyricsProvider>[]);
-    }
-
-    final res = await _searchLRCLyricsFromInternet(
-      lrcUtils: lrcUtils,
-      customQuery: customQuery,
-      allProviders: allProviders,
-      onPartial: onPartial,
-    );
-    return (lyrics: res.lyrics, failedProviders: res.failedProviders);
-  }
-
-  Future<_LRCSearchResult> _searchLRCLyricsFromInternet({
-    required LrcSearchUtils lrcUtils,
-    String? customQuery,
-    bool allProviders = false,
-    void Function(List<LyricsModel> lyrics)? onPartial,
-  }) async {
-    final searchTries = lrcUtils.searchDetailsQueries();
-    if (searchTries.isEmpty) {
-      customQuery ??= lrcUtils.initialSearchTextHint;
-      if (customQuery.isEmpty) return _LRCSearchResult.empty;
-    }
+    if (searchTries.isEmpty && (customQuery == null || customQuery == '')) return [];
 
     return await _lrcSearchManager.search(
       queries: searchTries,
       customQuery: customQuery,
-      providers: LyricsProvider.values,
-      allProviders: allProviders,
-      onPartial: onPartial,
     );
   }
 
-  /// a save made by the user asks for the storage permission when the location couldn't be written to, before going for the cache.
-  Future<File> saveLyricsByUser(LrcSearchUtils lrcUtils, String lyrics, bool isSynced) async {
-    File? failedFile;
-    File? deviceFile = await lrcUtils.saveLyricsToDevice(lyrics, isSynced, onFailed: (file) => failedFile = file);
-    final failed = failedFile;
-    if (failed != null) {
-      final hasPermission = await requestManageStoragePermission(showError: false);
-      if (hasPermission) deviceFile = await lrcUtils.saveLyricsToDevice(lyrics, isSynced);
-      if (deviceFile == null) {
-        snackyy(
-          title: lang.lyricsSaveLocationNotWritable,
-          message: failed.path.toDisplayPath(),
-          isError: true,
-        );
+  Future<(Lrc?, String?)> _fetchLRCBasedLyrics(LrcSearchUtils lrcUtils, String trackLyrics, LyricsSource source) async {
+    String? lrcContent;
+
+    /// 1. device lrc
+    /// 2. cached lrc
+    /// 3. track embedded
+    if (source != LyricsSource.internet) {
+      final lyricsFilesLocal = lrcUtils.deviceLRCFiles;
+      for (final lf in lyricsFilesLocal) {
+        if (await lf.existsAndValid()) {
+          lrcContent = await lf.readAsString();
+          break;
+        }
+      }
+      if (lrcContent == null) {
+        final syncedInCache = lrcUtils.cachedLRCFile;
+        if (await syncedInCache.existsAndValid()) {
+          lrcContent = await syncedInCache.readAsString();
+        } else if (trackLyrics != '') {
+          lrcContent = trackLyrics;
+        }
       }
     }
-    if (deviceFile != null) return deviceFile;
-    return lrcUtils.saveLyricsToCache(lyrics, isSynced);
-  }
 
-  Future<bool> embedLyricsByUser(Track track, String lyrics) async {
-    final embeddedLyrics = track.lyrics;
-    final isReplacingEmbedded = embeddedLyrics.isNotEmpty && embeddedLyrics != lyrics;
-    if (isReplacingEmbedded) {
-      final confirmed = await _confirmReplacingEmbeddedLyrics(embeddedLyrics);
-      if (!confirmed) return false;
+    /// 4. if still null, fetch from database.
+    if (source != LyricsSource.local && lrcContent == null) {
+      final lyrics = await searchLRCLyricsFromInternet(lrcUtils: lrcUtils);
+      final lyricsModelToUse = lyrics.firstOrNull;
+      if (lyricsModelToUse != null && lyricsModelToUse.lyrics.isNotEmpty == true) {
+        final parsedLrc = lyricsModelToUse.synced ? lyricsModelToUse.lyrics.parseLRC() : null;
+        if (parsedLrc != null) {
+          final syncedInCache = lrcUtils.cachedLRCFile;
+          await syncedInCache.writeAsString(lyricsModelToUse.lyrics);
+          return (parsedLrc, null);
+        } else {
+          final plainInCache = lrcUtils.cachedTxtFile;
+          await plainInCache.writeAsString(lyricsModelToUse.lyrics);
+          return (null, lyricsModelToUse.lyrics);
+        }
+      }
     }
-    final hasPermission = await requestManageStoragePermission(directoryToCreate: AppDirs.INTERNAL_STORAGE);
-    if (!hasPermission) return false;
-    bool didEmbed = false;
-    await NamidaTaggerController.inst
-        .updateTracksMetadata(
-          tracks: [track],
-          editedTags: {TagField.lyrics: lyrics},
-          onEdit: (didUpdate, error, _) {
-            didEmbed = didUpdate;
-            if (didUpdate) return;
-            final message = error ?? 'Unknown Error';
-            snackyy(title: lang.metadataEditFailed, message: message, isError: true);
-          },
-        )
-        .ignoreError();
-    return didEmbed;
-  }
 
-  Future<bool> _confirmReplacingEmbeddedLyrics(String embeddedLyrics) async {
-    var confirmed = false;
-    await NamidaNavigator.inst.navigateDialog(
-      dialog: CustomBlurryDialog(
-        isWarning: true,
-        normalTitleStyle: true,
-        title: lang.alreadyExists,
-        actions: [
-          const CancelButton(),
-          NamidaButton(
-            text: lang.embed,
-            onTap: () {
-              confirmed = true;
-              NamidaNavigator.inst.closeDialog();
-            },
-          ),
-        ],
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12.0),
-          child: NamidaText(
-            embeddedLyrics,
-            style: NText.small,
-            maxLines: 8,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ),
-    );
-    return confirmed;
-  }
-
-  /// with [LyricsSource.internet] nothing local was looked up, a lyrics file that is already there must not get replaced.
-  Future<void> _saveFetchedLyrics(LrcSearchUtils lrcUtils, String lyrics, bool isSynced, LyricsSource source) async {
-    if (source == LyricsSource.internet) {
-      await lrcUtils.saveLyricsToCache(lyrics, isSynced);
+    final lrc = lrcContent?.parseLRC();
+    if (lrc != null && lrc.lyrics.isNotEmpty) {
+      return (lrc, null);
     } else {
-      await lrcUtils.saveLyrics(lyrics, isSynced);
+      return (null, lrcContent);
     }
   }
 
-  Future<_LRCFetchResult> _fetchLRCBasedLyrics(LrcSearchUtils lrcUtils, LyricsSource source) async {
-    final res = await _searchLRCLyricsFromInternet(lrcUtils: lrcUtils);
-    if (res.isInstrumental) {
-      // -- the internet source never reads the marker
-      if (source != LyricsSource.internet) await lrcUtils.ignoreLyrics();
-      return (lrc: null, txt: null, didSearchFail: false, isInstrumental: true);
-    }
-    final lyricsModelToUse = res.lyrics.firstOrNull;
-    if (lyricsModelToUse != null && lyricsModelToUse.lyrics.isNotEmpty == true) {
-      final parsedLrc = lyricsModelToUse.synced ? lyricsModelToUse.lyrics.parseLRC() : null;
-      final isSynced = parsedLrc != null;
-      await _saveFetchedLyrics(lrcUtils, lyricsModelToUse.lyrics, isSynced, source);
-      if (parsedLrc != null) {
-        return (lrc: parsedLrc, txt: null, didSearchFail: false, isInstrumental: false);
-      } else {
-        return (lrc: null, txt: lyricsModelToUse.lyrics, didSearchFail: false, isInstrumental: false);
-      }
-    }
-    return (lrc: null, txt: null, didSearchFail: res.hadFailure, isInstrumental: false);
-  }
+  Future<String> _fetchTextBasedLyrics(LrcSearchUtils lrcUtils, String trackLyrics, LyricsSource source) async {
+    final lyricsFile = lrcUtils.cachedTxtFile;
 
-  Future<_TextFetchResult> _fetchTextBasedLyrics(LrcSearchUtils lrcUtils, LyricsSource source) async {
-    // -- [pickLocalLyrics] already returns the txt file and the embedded lyrics, looking again only costs io.
-    // final lyricsFile = lrcUtils.cachedTxtFile;
-    // if (source != LyricsSource.internet && await lyricsFile.existsAndValid()) {
-    //   return await lyricsFile.readLrcString();
-    // } else if (source != LyricsSource.internet && trackLyrics != '') {
-    //   return trackLyrics;
-    // }
+    /// get from storage
+    if (source != LyricsSource.internet && await lyricsFile.existsAndValid()) {
+      return await lyricsFile.readAsString();
+    } else if (source != LyricsSource.internet && trackLyrics != '') {
+      return trackLyrics;
+    }
 
     /// download lyrics
-    final lyrics = await _fetchLyricsGoogle(lrcUtils.searchQueriesGoogle());
-    if (lyrics == null) return (txt: '', didSearchFail: true);
-    if (lyrics != '') {
-      final formattedText = lyrics.replaceAll(_htmlTagRegex, '');
-      await _saveFetchedLyrics(lrcUtils, formattedText, false, source);
-      return (txt: formattedText, didSearchFail: false);
+    else if (source != LyricsSource.local) {
+      final lyrics = await _fetchLyricsGoogle(lrcUtils.searchQueriesGoogle());
+      final regex = RegExp(r'<[^>]*>');
+      if (lyrics != '') {
+        final formattedText = lyrics.replaceAll(regex, '');
+        await lyricsFile.writeAsString(formattedText);
+        return formattedText;
+      }
     }
-    return (txt: '', didSearchFail: false);
+    return '';
   }
 
-  /// null when nothing was found and a request has failed.
-  Future<String?> _fetchLyricsGoogle(List<String> possibleQueries) async {
+  Future<String> _fetchLyricsGoogle(List<String> possibleQueries) async {
     if (possibleQueries.isEmpty) return '';
-    final settings = NetworkProxyController.inst.rhttpSettings;
-    return await _fetchLyricsGoogleIsolate.thready((possibleQueries, settings));
+    return await _fetchLyricsGoogleIsolate.thready(possibleQueries);
   }
 
-  static Future<String?> _fetchLyricsGoogleIsolate((List<String>, ClientSettings?) params) async {
-    final (searches, settings) = params;
+  static Future<String> _fetchLyricsGoogleIsolate(List<String> searches) async {
     const url = "https://www.google.com/search?client=safari&rls=en&ie=UTF-8&oe=UTF-8&q=";
     const delimiter1 = '</div></div></div></div><div class="hwc"><div class="BNeawe tAd8D AP7Wnd"><div><div class="BNeawe tAd8D AP7Wnd">';
     const delimiter2 = '</div></div></div></div></div><div><span class="hwc"><div class="BNeawe uEec3 AP7Wnd">';
 
-    bool hadFailure = false;
-
     Future<String> requestQuery(String searchText) async {
-      String body;
       try {
-        final requestUrl = Uri.encodeFull("$url$searchText");
-        final res = await NamidaHttp.get(
-          requestUrl,
-          settings: settings,
-        ).timeout(const Duration(seconds: 10));
-        body = res.body;
-      } catch (_) {
-        hadFailure = true;
-        return '';
-      }
-      try {
+        final res = await http.get(Uri.parse(Uri.encodeFull("$url$searchText"))).timeout(const Duration(seconds: 10));
+        final body = res.body;
         final lyricsRes = body.substring(body.indexOf(delimiter1) + delimiter1.length, body.lastIndexOf(delimiter2));
         if (lyricsRes.contains('<meta charset="UTF-8">')) return '';
         if (lyricsRes.contains('please enable javascript on your web browser')) return '';
@@ -534,8 +242,6 @@ class Lyrics {
       if (lyrics != '') break;
     }
 
-    if (lyrics == '' && hadFailure) return null;
-
     // final List<String> split = lyrics.split('\n');
     // String result = '';
     // for (int i = 0; i < split.length; i++) {
@@ -546,622 +252,192 @@ class Lyrics {
   }
 }
 
-class _LRCSearchRequest {
-  final int token;
-  final List<LRCSearchDetails> queries;
-  final String? customQuery;
-  final List<LyricsProvider> providers;
-  final bool allProviders;
-
-  const _LRCSearchRequest({
-    required this.token,
-    required this.queries,
-    required this.customQuery,
-    required this.providers,
-    required this.allProviders,
-  });
-}
-
-class _LRCSearchResult {
-  final int token;
-  final List<LyricsModel> lyrics;
-  final bool done;
-
-  /// a request has failed, empty [lyrics] don't mean there are none.
-  final bool hadFailure;
-  final List<LyricsProvider> failedProviders;
-
-  /// the best match has no lyrics to look for, only set without `allProviders`.
-  final bool isInstrumental;
-
-  const _LRCSearchResult({
-    required this.token,
-    required this.lyrics,
-    required this.done,
-    required this.hadFailure,
-    required this.failedProviders,
-    required this.isInstrumental,
-  });
-
-  static const empty = _LRCSearchResult(token: -1, lyrics: [], done: true, hadFailure: false, failedProviders: [], isInstrumental: false);
-  static const interrupted = _LRCSearchResult(token: -1, lyrics: [], done: true, hadFailure: true, failedProviders: [], isInstrumental: false);
-}
-
-class _LRCSearchManager with PortsProvider<(SendPort, ClientSettings?)>, NetworkProxyPortsProvider<(SendPort, ClientSettings?)> {
+class _LRCSearchManager with PortsProvider<SendPort> {
   _LRCSearchManager();
 
-  int _latestToken = 0;
-  Completer<_LRCSearchResult>? _completer;
-  void Function(List<LyricsModel> lyrics)? _onPartial;
+  Completer<List<LyricsModel>>? _completer;
 
-  Future<_LRCSearchResult> search({
+  Future<List<LyricsModel>> search({
     required List<LRCSearchDetails> queries,
     String? customQuery,
-    required List<LyricsProvider> providers,
-    required bool allProviders,
-    void Function(List<LyricsModel> lyrics)? onPartial,
   }) async {
-    if (providers.isEmpty) return _LRCSearchResult.empty;
-
-    final token = ++_latestToken;
-    _completer?.completeIfWasnt(_LRCSearchResult.interrupted);
-    final completer = _completer = Completer<_LRCSearchResult>();
-    _onPartial = onPartial;
+    _completer?.completeIfWasnt([]);
+    _completer = Completer<List<LyricsModel>>();
 
     if (!isInitialized) await initialize();
-    if (token != _latestToken) return _LRCSearchResult.interrupted;
-
-    final request = _LRCSearchRequest(
-      token: token,
-      queries: queries,
-      customQuery: customQuery,
-      providers: providers,
-      allProviders: allProviders,
-    );
-    await sendPort(request);
-    return completer.future;
+    final p = customQuery != null && customQuery.isNotEmpty ? customQuery : queries;
+    await sendPort(p);
+    final res = await _completer?.future ?? [];
+    _completer = null;
+    return res;
   }
 
   @override
   void onResult(dynamic result) {
-    result as _LRCSearchResult;
-    if (result.token != _latestToken) return;
-    if (result.done) {
-      _completer?.completeIfWasnt(result);
-      _completer = null;
-      _onPartial = null;
-    } else {
-      _onPartial?.call(result.lyrics);
-    }
+    _completer?.completeIfWasnt(result as List<LyricsModel>);
+    _completer = null;
   }
 
   @override
-  IsolateFunctionReturnBuild<(SendPort, ClientSettings?)> isolateFunction(SendPort port) {
-    return IsolateFunctionReturnBuild(_prepareResourcesAndSearch, (port, rhttpSettingsForSpawn()));
+  IsolateFunctionReturnBuild<SendPort> isolateFunction(SendPort port) {
+    return IsolateFunctionReturnBuild(_prepareResourcesAndSearch, port);
   }
 
-  static void _prepareResourcesAndSearch((SendPort, ClientSettings?) params) async {
-    final (sendPort, rhttpSettings) = params;
-    await Rhttp.init();
-    final mainRequester = HttpClientWrapper.createSync(rhttpSettings);
-
+  static void _prepareResourcesAndSearch(SendPort sendPort) async {
     final recievePort = ReceivePort();
     sendPort.send(recievePort.sendPort);
 
-    String appVersion = '';
-    try {
-      final res = await PackageInfo.fromPlatform();
-      appVersion = res.version;
-    } catch (_) {}
+    HttpClientWrapper? mainRequester;
 
-    final defaultHeaders = {
-      'User-Agent': 'namida $appVersion (${AppSocial.GITHUB})',
-    };
+    String substringArtist(String artist) {
+      int maxIndex = -1;
+      maxIndex = artist.indexOf('(');
+      if (maxIndex <= 0) maxIndex = artist.indexOf('[');
+      return maxIndex <= 0 ? artist : artist.substring(0, maxIndex);
+    }
 
-    var searcher = _LRCProvidersSearcher(mainRequester, defaultHeaders);
-    _LRCSearchSession? activeSession;
+    Future<List<LyricsModel>> fetchLRCBasedLyricsFromInternet({
+      LRCSearchDetails? details,
+      String customQuery = '',
+      required HttpClientWrapper requester,
+    }) async {
+      if (customQuery == '' && details == null) return [];
+      String formatTime(int milliseconds) {
+        final duration = Duration(milliseconds: milliseconds);
+        final min = duration.inMinutes.remainder(60);
+        final sec = duration.inSeconds.remainder(60);
+        final ms = milliseconds;
+        String pad(int n) => n.toString().padLeft(2, '0');
+        final formattedTime = '${pad(min)}:${pad(sec)}.${pad(ms)}';
+        return formattedTime;
+      }
+
+      String tail = '';
+      if (customQuery != '') {
+        tail = 'q=$customQuery';
+      } else if (details != null) {
+        final params = [
+          if (details.title != '') 'track_name=${details.title}',
+          if (details.artist != '') 'artist_name=${substringArtist(details.artist)}',
+          if (details.album != '') 'album_name=${details.album}',
+        ].join('&');
+        tail = params;
+      }
+
+      if (tail != '') {
+        final urlPre = "https://lrclib.net/api/search?$tail";
+        final url = Uri.parse(Uri.encodeFull(urlPre));
+
+        try {
+          final response = await requester.getUrl(url);
+          final responseBody = await utf8.decodeStream(response.asBroadcastStream());
+          final fetched = <LyricsModel>[];
+          final jsonLists = (jsonDecode(responseBody) as List<dynamic>?) ?? [];
+
+          final mainDuration = details?.durationMS ?? 0;
+          if (mainDuration > 0) {
+            // -- prefer lyrics with closer duration (if info the same)
+            jsonLists.sort(
+              (a, b) {
+                final sameInfo = (a['trackName'] is String && a['trackName'] == b['trackName']) && //
+                    (a['artistName'] is String && a['artistName'] == b['artistName']);
+                if (sameInfo) {
+                  try {
+                    final aDurMS = ((a['duration'] as num) * 1000).round(); // ex: 30
+                    final bDurMS = ((b['duration'] as num) * 1000).round(); // ex: 20
+                    final aDiff = (mainDuration - aDurMS).abs(); // ex: 0 (30-30)
+                    final bDiff = (mainDuration - bDurMS).abs(); // ex: 10 (30-20)
+                    if (aDiff < bDiff) {
+                      return -1;
+                    } else if (aDiff > bDiff) {
+                      return 1;
+                    } else if (aDiff == bDiff) {
+                      return 0;
+                    }
+                  } catch (_) {}
+                }
+                return 0;
+              },
+            );
+          }
+
+          jsonLists.loop((jsonRes) {
+            final syncedLyrics = jsonRes?["syncedLyrics"] as String? ?? '';
+            final plain = jsonRes?["plainLyrics"] as String? ?? '';
+            if (syncedLyrics != '') {
+              // lrc
+              final lrcBuffer = StringBuffer();
+              final artist = jsonRes['artistName'] ?? details?.artist ?? '';
+              final album = jsonRes['albumName'] ?? details?.album ?? '';
+              final title = jsonRes['trackName'] ?? details?.title ?? '';
+              final durMS = jsonRes['duration'] is num ? ((jsonRes['duration'] as num) * 1000).round() : mainDuration;
+
+              if (artist != '') lrcBuffer.writeln('[ar:$artist]');
+              if (album != '') lrcBuffer.writeln('[al:$album]');
+              if (title != '') lrcBuffer.writeln('[ti:$title]');
+              if (durMS > 0) lrcBuffer.writeln('[length:${formatTime(durMS)}]');
+              lrcBuffer.write(syncedLyrics);
+
+              final resultedLRC = lrcBuffer.toString();
+
+              fetched.add(LyricsModel(
+                lyrics: resultedLRC,
+                isInCache: false,
+                fromInternet: true,
+                synced: true,
+                file: null,
+                isEmbedded: false,
+              ));
+            } else if (plain != '') {
+              // txt
+              fetched.add(LyricsModel(
+                lyrics: plain,
+                isInCache: false,
+                fromInternet: true,
+                synced: false,
+                file: null,
+                isEmbedded: false,
+              ));
+            }
+          });
+          fetched.removeDuplicates();
+          return fetched;
+        } catch (_) {}
+      }
+      return [];
+    }
 
     // -- start listening
     StreamSubscription? streamSub;
     streamSub = recievePort.listen((p) async {
-      if (p == PortsProviderMessages.disposed) {
-        activeSession?.cancel();
+      if (PortsProvider.isDisposeMessage(p)) {
         recievePort.close();
         streamSub?.cancel();
         return;
       }
+      mainRequester?.close();
+      mainRequester = HttpClientWrapper();
+      final c = mainRequester!; // instance so it can be closed
 
-      if (p is _LRCSearchRequest) {
-        activeSession?.cancel();
-        final session = activeSession = _LRCSearchSession(p);
-
-        void send(List<LyricsModel> lyrics, bool done) {
-          if (session.cancelled) return;
-          sendPort.send(
-            _LRCSearchResult(
-              token: p.token,
-              lyrics: lyrics,
-              done: done,
-              hadFailure: session.hadFailure,
-              failedProviders: session.failedProviders,
-              isInstrumental: session.isInstrumental,
-            ),
+      var lyrics = <LyricsModel>[];
+      if (p is List<LRCSearchDetails>) {
+        for (final details in p) {
+          lyrics = await fetchLRCBasedLyricsFromInternet(
+            details: details,
+            requester: c,
           );
+          if (lyrics.isNotEmpty) break;
         }
-
-        final lyrics = await searcher.search(session, onPartial: (lyrics) => send(lyrics, false));
-        send(lyrics, true);
-        if (identical(activeSession, session)) activeSession = null;
-      } else if (p is NetworkProxyIsolateMessage) {
-        final requester = HttpClientWrapper.createSync(p.rhttpSettings);
-        searcher = _LRCProvidersSearcher(requester, defaultHeaders);
-      }
-    });
-
-    sendPort.send(PortsProviderMessages.prepared);
-  }
-}
-
-class _LRCSearchSession {
-  final _LRCSearchRequest request;
-  final cancelToken = CancelToken();
-
-  bool _cancelled = false;
-  bool _requestIssued = false;
-  bool _isInstrumental = false;
-  final failedProviders = <LyricsProvider>[];
-
-  bool get cancelled => _cancelled;
-  bool get hadFailure => failedProviders.isNotEmpty;
-  bool get isInstrumental => _isInstrumental;
-
-  _LRCSearchSession(this.request);
-
-  void markRequestIssued() => _requestIssued = true;
-  void markFailure(LyricsProvider provider) {
-    if (!failedProviders.contains(provider)) failedProviders.add(provider);
-  }
-
-  void markInstrumental() => _isInstrumental = true;
-
-  void cancel() {
-    if (_cancelled) return;
-    _cancelled = true;
-    // -- cancel() never completes if the token was not attached to a request
-    if (_requestIssued) cancelToken.cancel().ignore();
-  }
-}
-
-class _LRCProvidersSearcher {
-  final HttpClientWrapper _requester;
-  final Map<String, String> _defaultHeaders;
-
-  const _LRCProvidersSearcher(this._requester, this._defaultHeaders);
-
-  static const _requestTimeout = Duration(seconds: 20);
-
-  Future<List<LyricsModel>> search(_LRCSearchSession session, {required void Function(List<LyricsModel> lyrics) onPartial}) async {
-    final request = session.request;
-    final customQuery = request.customQuery ?? '';
-    // -- kugou needs a request per candidate, auto mode only uses the first result anyway.
-    final kugouLimit = request.allProviders ? 3 : 1;
-
-    Future<List<LyricsModel>> searchProvider(LyricsProvider provider) async {
-      if (customQuery != '') {
-        return _fetch(session, provider, details: null, customQuery: customQuery, kugouLimit: kugouLimit);
-      }
-      for (final details in request.queries) {
-        if (session.cancelled) break;
-        final fetched = await _fetch(session, provider, details: details, customQuery: '', kugouLimit: kugouLimit);
-        if (fetched.isNotEmpty) return fetched;
-        if (session.isInstrumental) break;
-      }
-      return [];
-    }
-
-    if (request.allProviders) {
-      final all = await Future.wait(
-        request.providers.map((provider) async {
-          final fetched = await searchProvider(provider);
-          if (fetched.isNotEmpty) onPartial(fetched);
-          return fetched;
-        }),
-      );
-      final merged = <LyricsModel>[];
-      for (final list in all) {
-        merged.addAll(list);
-      }
-      LyricsModel.removeDuplicateLyrics(merged);
-      return merged;
-    }
-
-    for (final provider in request.providers) {
-      if (session.cancelled) break;
-      final fetched = await searchProvider(provider);
-      if (fetched.isNotEmpty) return fetched;
-      if (session.isInstrumental) break;
-    }
-    return [];
-  }
-
-  Future<List<LyricsModel>> _fetch(
-    _LRCSearchSession session,
-    LyricsProvider provider, {
-    required LRCSearchDetails? details,
-    required String customQuery,
-    required int kugouLimit,
-  }) async {
-    if (customQuery == '' && details == null) return [];
-    if (session.cancelled) return [];
-    try {
-      return switch (provider) {
-        LyricsProvider.lrclib => await _fetchLRCLIB(session, details: details, customQuery: customQuery),
-        LyricsProvider.kugou => await _fetchKuGou(session, details: details, customQuery: customQuery, limit: kugouLimit),
-      };
-    } catch (_) {
-      session.markFailure(provider);
-      return [];
-    }
-  }
-
-  Future<dynamic> _getJson(_LRCSearchSession session, Uri uri) async {
-    session.markRequestIssued();
-    final response = await _requester.getUrl(uri.toString(), headers: _defaultHeaders, cancelToken: session.cancelToken).timeout(_requestTimeout);
-    return jsonDecode(response.body);
-  }
-
-  static String _substringArtist(String artist) {
-    int maxIndex = -1;
-    maxIndex = artist.indexOf('(');
-    if (maxIndex <= 0) maxIndex = artist.indexOf('[');
-    return maxIndex <= 0 ? artist : artist.substring(0, maxIndex);
-  }
-
-  static int _targetDurationMS(LRCSearchDetails? details) {
-    if (details == null || details.isDurationModified) return 0;
-    return details.durationMS;
-  }
-
-  static void _rankCandidates(
-    List<dynamic> items, {
-    required _LyricsMatchScorer? scorer,
-    required int targetMS,
-    required String? Function(dynamic item) title,
-    required String? Function(dynamic item) artist,
-    required int? Function(dynamic item) durationMS,
-  }) {
-    if (items.isEmpty) return;
-    const unknownDiff = 1 << 40;
-    final ranked = <({int index, double score, int diff})>[];
-    for (int i = 0; i < items.length; i++) {
-      final item = items[i];
-      final score = scorer?.score(title(item), artist(item)) ?? 1.0;
-      if (score < _LyricsMatchScorer.acceptThreshold) continue;
-      final d = durationMS(item);
-      final diff = targetMS <= 0 || d == null || d <= 0 ? unknownDiff : (targetMS - d).abs();
-      ranked.add((index: i, score: score, diff: diff));
-    }
-    ranked.sort((a, b) {
-      final s = b.score.compareTo(a.score);
-      if (s != 0) return s;
-      final d = a.diff.compareTo(b.diff);
-      return d != 0 ? d : a.index.compareTo(b.index);
-    });
-    final sorted = ranked.map((r) => items[r.index]).toList();
-    items.length = sorted.length;
-    items.setAll(0, sorted);
-  }
-
-  static String _buildLRC({required String lyrics, required String artist, required String album, required String title, required int durationMS}) {
-    final lrcBuffer = StringBuffer();
-    if (artist != '') lrcBuffer.writeln('[ar:$artist]');
-    if (album != '') lrcBuffer.writeln('[al:$album]');
-    if (title != '') lrcBuffer.writeln('[ti:$title]');
-    if (durationMS > 0) lrcBuffer.writeln('[length:${Lyrics.formatLengthTag(durationMS)}]');
-    lrcBuffer.write(lyrics);
-    return lrcBuffer.toString();
-  }
-
-  static LyricsModel _model(String lyrics, bool synced, LyricsProvider provider) {
-    return LyricsModel(
-      lyrics: lyrics,
-      isInCache: false,
-      fromInternet: true,
-      synced: synced,
-      file: null,
-      isEmbedded: false,
-      provider: provider,
-    );
-  }
-
-  // ==================== LRCLIB ====================
-
-  Future<List<LyricsModel>> _fetchLRCLIB(_LRCSearchSession session, {required LRCSearchDetails? details, required String customQuery}) async {
-    final params = <String, String>{};
-    if (customQuery != '') {
-      params['q'] = customQuery;
-    } else if (details != null) {
-      if (details.title != '') params['track_name'] = details.title;
-      if (details.artist != '') params['artist_name'] = _substringArtist(details.artist);
-      if (details.album != '') params['album_name'] = details.album;
-    }
-    if (params.isEmpty) return [];
-
-    final jsonLists = (await _getJson(session, Uri.https('lrclib.net', '/api/search', params)) as List<dynamic>?) ?? [];
-    if (jsonLists.isEmpty) return [];
-
-    final targetMS = _targetDurationMS(details);
-    final scorer = details == null ? null : _LyricsMatchScorer(details);
-    _rankCandidates(
-      jsonLists,
-      scorer: scorer,
-      targetMS: targetMS,
-      title: (r) => r['trackName'] as String?,
-      artist: (r) => r['artistName'] as String?,
-      durationMS: (r) => r['duration'] is num ? ((r['duration'] as num) * 1000).round() : null,
-    );
-
-    final isAutoSearch = !session.request.allProviders;
-    if (scorer != null && isAutoSearch) {
-      final isInstrumental = _isBestLRCLIBMatchInstrumental(jsonLists, scorer);
-      if (isInstrumental) {
-        session.markInstrumental();
-        return [];
-      }
-    }
-
-    final fetched = <LyricsModel>[];
-    for (var jsonRes in jsonLists) {
-      final syncedLyrics = jsonRes?["syncedLyrics"] as String? ?? '';
-      final plain = jsonRes?["plainLyrics"] as String? ?? '';
-      if (syncedLyrics != '') {
-        final durMS = jsonRes['duration'] is num ? ((jsonRes['duration'] as num) * 1000).round() : targetMS;
-        final resultedLRC = _buildLRC(
-          lyrics: syncedLyrics,
-          artist: jsonRes['artistName'] ?? details?.artist ?? '',
-          album: jsonRes['albumName'] ?? details?.album ?? '',
-          title: jsonRes['trackName'] ?? details?.title ?? '',
-          durationMS: durMS,
+      } else if (p is String) {
+        lyrics = await fetchLRCBasedLyricsFromInternet(
+          details: null,
+          customQuery: p,
+          requester: c,
         );
-        fetched.add(_model(resultedLRC, true, LyricsProvider.lrclib));
-      } else if (plain != '') {
-        fetched.add(_model(plain, false, LyricsProvider.lrclib));
       }
-    }
-    LyricsModel.removeDuplicateLyrics(fetched);
-    return fetched;
-  }
-
-  static bool _isBestLRCLIBMatchInstrumental(List<dynamic> ranked, _LyricsMatchScorer scorer) {
-    for (final r in ranked) {
-      final title = r['trackName'] as String? ?? '';
-      final isSeparateVersion = LrcSearchUtils.isInstrumentalTitle(title);
-      if (isSeparateVersion) continue;
-      if (r['instrumental'] != true) return false;
-      final artist = r['artistName'] as String?;
-      final score = scorer.score(title, artist);
-      return score >= _LyricsMatchScorer.sureThreshold;
-    }
-    return false;
-  }
-
-  // ==================== KuGou ====================
-
-  Future<List<LyricsModel>> _fetchKuGou(_LRCSearchSession session, {required LRCSearchDetails? details, required String customQuery, required int limit}) async {
-    String keyword = customQuery;
-    if (keyword == '' && details != null) {
-      keyword = [
-        if (details.artist != '') _substringArtist(details.artist).trim(),
-        if (details.title != '') details.title,
-      ].join(' - ');
-    }
-    if (keyword == '') return [];
-
-    final targetMS = _targetDurationMS(details);
-    final searchUri = Uri.https('lyrics.kugou.com', '/search', {
-      'ver': '1',
-      'man': 'yes',
-      'client': 'pc',
-      'keyword': keyword,
-      'duration': targetMS.toString(),
-      'hash': '',
+      sendPort.send(lyrics);
     });
-    final searchJson = await _getJson(session, searchUri);
-    final candidates = (searchJson?['candidates'] as List<dynamic>?) ?? [];
-    if (candidates.isEmpty) return [];
 
-    _rankCandidates(
-      candidates,
-      scorer: details == null ? null : _LyricsMatchScorer(details),
-      targetMS: targetMS,
-      title: (c) => c['song'] as String?,
-      artist: (c) => c['singer'] as String?,
-      durationMS: (c) => c['duration'] is num ? (c['duration'] as num).round() : null,
-    );
-
-    // -- kugou returns the same lyrics under multiple ids, each requiring a separate download.
-    final seenInfo = <String>{};
-    final fetched = <LyricsModel>[];
-    for (final c in candidates) {
-      if (fetched.length >= limit || session.cancelled) break;
-      final id = c['id']?.toString() ?? '';
-      final accesskey = c['accesskey']?.toString() ?? '';
-      if (id == '' || accesskey == '') continue;
-      if (!seenInfo.add('${c['song']}|${c['singer']}|${c['duration']}')) continue;
-
-      final downloadUri = Uri.https('lyrics.kugou.com', '/download', {
-        'ver': '1',
-        'client': 'pc',
-        'id': id,
-        'accesskey': accesskey,
-        'fmt': 'lrc',
-        'charset': 'utf8',
-      });
-      try {
-        final downloadJson = await _getJson(session, downloadUri);
-        final content = downloadJson?['content'] as String? ?? '';
-        if (content == '') continue;
-        final lrc = utf8.decode(base64Decode(content)).trim();
-        if (lrc == '') continue;
-        final durMS = c['duration'] is num ? (c['duration'] as num).round() : targetMS;
-        final lyrics = lrc.contains('[length:') || durMS <= 0 ? lrc : '[length:${Lyrics.formatLengthTag(durMS)}]\n$lrc';
-        fetched.add(_model(lyrics, true, LyricsProvider.kugou));
-      } catch (_) {
-        session.markFailure(LyricsProvider.kugou);
-      }
-    }
-    LyricsModel.removeDuplicateLyrics(fetched);
-    return fetched;
+    sendPort.send(null); // prepared
   }
 }
-
-// by claude
-class _LyricsMatchScorer {
-  static const acceptThreshold = 0.7;
-
-  /// title and artist both match, a same-titled song by someone else stays below.
-  static const sureThreshold = 0.9;
-
-  final List<_MatchToken> _titleTokens;
-  final List<_MatchToken> _artistTokens;
-  final List<_MatchToken> _allTokens;
-
-  /// catches different word splitting, ex: "Nightcall" vs "Night Call".
-  late final _MatchToken _joinedTitle = _MatchToken(_titleTokens.map((t) => t.text).join());
-
-  _LyricsMatchScorer._(this._titleTokens, this._artistTokens) : _allTokens = [..._titleTokens, ..._artistTokens];
-
-  factory _LyricsMatchScorer(LRCSearchDetails details) {
-    return _LyricsMatchScorer._(
-      _MatchToken.tokenize(details.title, ignore: _kTitleNoiseTokens),
-      _MatchToken.tokenize(_LRCProvidersSearcher._substringArtist(details.artist)),
-    );
-  }
-
-  double score(String? title, String? artist) {
-    final titleParts = _split(title);
-    final artistParts = _split(artist);
-    final allParts = artistParts.isEmpty ? titleParts : [...titleParts, ...artistParts];
-
-    double titleScore = 1.0;
-    if (_titleTokens.isNotEmpty) {
-      titleScore = _coverage(_titleTokens, allParts);
-      if (titleScore < 1.0 && (titleParts.length > 1 || _titleTokens.length > 1) && _joinedTitle.matches(titleParts.join())) titleScore = 1.0;
-    }
-
-    if (_artistTokens.isEmpty || artistParts.isEmpty) return titleScore;
-
-    // -- either side may list extra artists, ex: "A & B" vs "B"
-    final forward = _coverage(_artistTokens, allParts);
-    final reverse = _reverseCoverage(_allTokens, artistParts);
-    final artistScore = forward > reverse ? forward : reverse;
-
-    return titleScore * 0.7 + artistScore * 0.3;
-  }
-
-  /// filler commonly found in video titles, never in lyrics databases.
-  static const _kTitleNoiseTokens = {'official', 'video', 'audio', 'lyrics', 'lyric', 'music', 'hd', 'hq', '4k', 'visualizer', 'mv'};
-
-  static List<String> _split(String? text) {
-    if (text == null || text.isEmpty) return const [];
-    final parts = <String>[];
-    for (final p in text.cleanUpForComparison.split(' ')) {
-      if (p.isNotEmpty) parts.add(p);
-    }
-    return parts;
-  }
-
-  /// fraction of [tokens] found in [parts].
-  static double _coverage(List<_MatchToken> tokens, List<String> parts) {
-    if (parts.isEmpty) return 0.0;
-    int matched = 0;
-    for (final token in tokens) {
-      for (final part in parts) {
-        if (token.matches(part)) {
-          matched++;
-          break;
-        }
-      }
-    }
-    return matched / tokens.length;
-  }
-
-  /// fraction of [parts] matched by any of [tokens].
-  static double _reverseCoverage(List<_MatchToken> tokens, List<String> parts) {
-    int matched = 0;
-    for (final part in parts) {
-      for (final token in tokens) {
-        if (token.matches(part)) {
-          matched++;
-          break;
-        }
-      }
-    }
-    return matched / parts.length;
-  }
-}
-
-class _MatchToken {
-  final String text;
-  final int length;
-  final int maxDistance;
-  final FuzzyMatcher _fuzzy;
-
-  _MatchToken(this.text) : length = text.length, maxDistance = _maxDistanceFor(text.length), _fuzzy = FuzzyMatcher(text);
-
-  /// [ignore]d words are dropped unless they make up the whole text.
-  static List<_MatchToken> tokenize(String text, {Set<String>? ignore}) {
-    final tokens = <_MatchToken>[];
-    final ignored = <_MatchToken>[];
-    for (final p in text.cleanUpForComparison.split(' ')) {
-      if (p.isEmpty) continue;
-      (ignore != null && ignore.contains(p) ? ignored : tokens).add(_MatchToken(p));
-    }
-    return tokens.isEmpty ? ignored : tokens;
-  }
-
-  /// insert/delete distance allowed, short tokens must match exactly.
-  static int _maxDistanceFor(int length) => length >= 7
-      ? 2
-      : length >= 4
-      ? 1
-      : 0;
-
-  bool matches(String other) {
-    if (other == text) return true;
-    if (maxDistance == 0) return false;
-    if ((other.length - length).abs() > maxDistance) return false;
-    return _fuzzy.distanceTo(other, other.length, maxDistance) <= maxDistance;
-  }
-}
-
-class LrcText {
-  final String text;
-  final bool isRTL;
-
-  const LrcText({
-    required this.text,
-    required this.isRTL,
-  });
-
-  static const empty = LrcText(
-    text: '',
-    isRTL: false,
-  );
-
-  factory LrcText.fromText(String text) {
-    final textSample = text.substring(0, 100.withMaximum(text.length));
-    final isRTL = LrcParser.isLrcLineRTL(textSample);
-    return LrcText(
-      text: text,
-      isRTL: isRTL,
-    );
-  }
-}
-
-typedef LocalLyricsPick = ({File? file, bool isEmbedded, bool isEmbeddedPrioritized, Lrc? embeddedLrc});
-typedef LyricsInternetSearchResult = ({List<LyricsModel> lyrics, List<LyricsProvider> failedProviders});
-
-typedef _LyricsResolveResult = ({Lrc? lrc, LrcText? txt, bool canBeAvailable});
-typedef _LRCFetchResult = ({Lrc? lrc, String? txt, bool didSearchFail, bool isInstrumental});
-typedef _TextFetchResult = ({String txt, bool didSearchFail});

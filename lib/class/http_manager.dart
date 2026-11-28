@@ -1,79 +1,45 @@
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:queue/queue.dart';
-import 'package:rhttp/rhttp.dart';
 
-// some fixes rewrite by claude
 class HttpMultiRequestManager {
-  HttpMultiRequestManager._(this._mainClients)
-    : _thumbQueues = List<Queue>.generate(
-        _mainClients.length,
-        (_) => Queue(parallel: 12),
-        growable: false,
-      ), // queue not only handle performance, but also help preventing RST packets
-      _runningRequestsCount = Int32List(_mainClients.length);
+  HttpMultiRequestManager({this.listsMaxItems = 2});
+  final int listsMaxItems;
 
-  /// [settings] is [NetworkProxyController.rhttpSettings], or what a worker isolate got.
-  static Future<HttpMultiRequestManager> create(ClientSettings? settings, [int clientsCount = 1]) async {
-    final clients = await Future.wait(List.generate(clientsCount, (_) => RhttpClient.create(settings: settings)));
-    return HttpMultiRequestManager._(clients);
-  }
+  late final _thumbQueues = List.filled(listsMaxItems, Queue(parallel: 12)); // queue not only handle performance, but also help preventing RST packets
+  late final _mainClients = List.filled(listsMaxItems, HttpClient());
+  late final _runningRequestsCount = List.filled(listsMaxItems, 0);
 
-  factory HttpMultiRequestManager.createSync(ClientSettings? settings, {int listsMaxItems = 2}) {
-    return HttpMultiRequestManager._(
-      List<RhttpClient>.generate(listsMaxItems, (_) => RhttpClient.createSync(settings: settings), growable: false),
-    );
-  }
+  int _getEffectiveIndex() {
+    int minimum = _runningRequestsCount[0];
 
-  final List<RhttpClient> _mainClients;
-  final List<Queue> _thumbQueues;
-  final Int32List _runningRequestsCount;
-
-  /// for a proxy change. the old clients aren't disposed, queued requests still hold them, gc frees them after.
-  void replaceClients(ClientSettings? settings) {
-    for (int i = 0; i < _mainClients.length; i++) {
-      _mainClients[i] = RhttpClient.createSync(settings: settings);
+    for (int i = 0; i < _runningRequestsCount.length; i++) {
+      final e = _runningRequestsCount[i];
+      if (e < minimum) minimum = e;
     }
+
+    return minimum;
   }
 
-  int _getLeastBusyIndex() {
-    final counts = _runningRequestsCount;
-    int index = 0;
-    int minimum = counts[0];
-    for (int i = 1; i < counts.length; i++) {
-      final count = counts[i];
-      if (count < minimum) {
-        minimum = count;
-        index = i;
-      }
-    }
-    return index;
+  Future<T> execute<T>(Future<T> Function() closure) async {
+    final int listsIndex = _getEffectiveIndex();
+    _runningRequestsCount[listsIndex]++;
+    final res = await closure();
+    _runningRequestsCount[listsIndex]--;
+    return res;
   }
 
-  Future<T> execute<T>(Future<T> Function(RhttpClient requester) closure) async {
-    final index = _getLeastBusyIndex();
-    _runningRequestsCount[index]++;
-    try {
-      return await closure(_mainClients[index]);
-    } finally {
-      _runningRequestsCount[index]--;
-    }
-  }
-
-  Future<T> executeQueued<T>(Future<T> Function(RhttpClient requester) closure) async {
-    final index = _getLeastBusyIndex();
-    _runningRequestsCount[index]++;
-    try {
-      final client = _mainClients[index];
-      return await _thumbQueues[index].add(() => closure(client));
-    } finally {
-      _runningRequestsCount[index]--;
-    }
+  Future<T> executeQueued<T>(Future<T> Function() closure) async {
+    final int listsIndex = _getEffectiveIndex();
+    _runningRequestsCount[listsIndex]++;
+    final res = await _thumbQueues[listsIndex].add(closure);
+    _runningRequestsCount[listsIndex]--;
+    return res;
   }
 
   void closeClients() {
     for (final client in _mainClients) {
-      client.dispose(cancelRunningRequests: true);
+      client.close(force: true);
     }
   }
 }

@@ -1,5 +1,4 @@
 -keep class androidx.media3.** { *; }
--keep class com.google.android.exoplayer2.** { *; }
 
 
 # Rules for OkHttp. Copy paste from https://github.com/square/okhttp
@@ -19,7 +18,6 @@
 -dontwarn android.arch.util.paging.CountedDataSource
 -dontwarn android.arch.persistence.room.paging.LimitOffsetDataSource
 
--keep class com.arthenica.smartexception.java.Exceptions
 
 -keep class com.namidaco.** { *; }
 -keep class org.jaudiotagger.** { *; }
@@ -41,13 +39,3 @@
 -dontwarn javax.swing.filechooser.FileFilter
 
 -keep class net.sqlcipher.** { *; }
-
-# Just Audio
--keep class com.ryanheise.just_audio.** { *; }
--dontwarn com.ryanheise.just_audio.**
-
-# audio_service: `instance` is read reflectively from kotlin
-# (quick settings tile + home widget shuffle/repeat controls)
--keepclassmembers class com.ryanheise.audioservice.AudioService {
-    static com.ryanheise.audioservice.AudioService instance;
-}

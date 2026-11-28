@@ -4,9 +4,7 @@ import 'package:namida/core/enums.dart';
 import 'package:namida/core/extensions.dart';
 
 class Queue {
-  String getKey() => date.toString();
-
-  final QueueSourceBase source;
+  final QueueSource source;
   final HomePageItems? homePageItem;
   final int date;
   final bool isFav;
@@ -23,35 +21,20 @@ class Queue {
   /// // Converts empty queue to AllTracksList.
   /// BREAKING(>v2.5.6): no longer reads empty queue as allTracks.
   factory Queue.fromJson(Map<String, dynamic> json) {
-    final finalTracks =
-        (json['tracks'] as List?)?.map((e) {
+    final finalTracks = (json['tracks'] as List?)?.map((e) {
           if (e is Map) {
             return Track.fromJson(e['t'] as String, isVideo: e['v'] == true);
           }
           return Track.fromJson(e as String, isVideo: false);
         }).toList() ??
         [];
-    return Queue.fromMeta(json, finalTracks);
-  }
-
-  factory Queue.fromMeta(Map<String, dynamic> json, List<Track> tracks) {
-    final homePageItemName = json['homePageItem'] ?? '';
     return Queue(
-      source: QueueSource.fromJson(json['source']) ?? QueueSourceYoutubeID.fromJson(json['source']) ?? QueueSource.others(null),
-      homePageItem: HomePageItems.fromName(homePageItemName),
+      source: QueueSource.values.getEnum(json['source'] ?? '') ?? QueueSource.others,
+      homePageItem: HomePageItems.values.getEnum(json['homePageItem'] ?? ''),
       date: json['date'] ?? DateTime(1970),
       isFav: json['isFav'] ?? false,
-      tracks: tracks,
+      tracks: finalTracks,
     );
-  }
-
-  Map<String, dynamic> metaToJson() {
-    return {
-      'source': source.toJson(),
-      'homePageItem': homePageItem?.name,
-      'date': date,
-      'isFav': isFav,
-    };
   }
 
   /// // Saves an empty queue in case its the same as the AllTracksList.
@@ -59,7 +42,10 @@ class Queue {
   /// BREAKING(>v2.5.6): no longer saving allTracks as empty queue.
   Map<String, dynamic> toJson() {
     return {
-      ...metaToJson(),
+      'source': source.name,
+      'homePageItem': homePageItem?.name,
+      'date': date,
+      'isFav': isFav,
       'tracks': tracks.map((e) {
         return e is Video
             ? {
@@ -67,7 +53,7 @@ class Queue {
                 'v': true,
               }
             : e.toJson();
-      }).toFixedList(),
+      }).toList(),
     };
   }
 

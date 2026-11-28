@@ -3,59 +3,32 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:basic_audio_handler/basic_audio_handler.dart';
-import 'package:http_cache_stream/http_cache_stream.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:playlist_manager/module/playlist_id.dart';
-import 'package:windows_taskbar/windows_taskbar.dart';
 import 'package:youtipie/class/execute_details.dart';
 import 'package:youtipie/class/streams/audio_stream.dart';
-import 'package:youtipie/class/streams/hls_variant.dart';
 import 'package:youtipie/class/streams/video_stream.dart';
 import 'package:youtipie/class/streams/video_stream_info.dart';
 import 'package:youtipie/class/streams/video_streams_result.dart';
-import 'package:youtipie/core/enum.dart' show LikeStatus;
+import 'package:youtipie/core/extensions.dart' show StreamFilterUtils;
 
-import 'package:namida/base/yt_video_like_manager.dart';
 import 'package:namida/class/audio_cache_detail.dart';
-import 'package:namida/class/custom_mpv_player.dart';
-import 'package:namida/class/eggs_data.dart';
-import 'package:namida/class/file_parts.dart';
 import 'package:namida/class/func_execute_limiter.dart';
-import 'package:namida/class/progress_span.dart';
 import 'package:namida/class/replay_gain_data.dart';
 import 'package:namida/class/track.dart';
 import 'package:namida/class/video.dart';
-import 'package:namida/controller/artwork_prefetcher.dart';
-import 'package:namida/controller/audio_cache_controller.dart';
-import 'package:namida/controller/audio_output_controller.dart';
-import 'package:namida/controller/bookmarks_controller.dart';
-import 'package:namida/controller/chapters_controller.dart';
 import 'package:namida/controller/connectivity.dart';
 import 'package:namida/controller/current_color.dart';
 import 'package:namida/controller/history_controller.dart';
-import 'package:namida/controller/home_widget_controller.dart';
 import 'package:namida/controller/indexer_controller.dart';
-import 'package:namida/controller/listen_time_controller.dart';
-import 'package:namida/controller/logs_controller.dart';
 import 'package:namida/controller/lyrics_controller.dart';
-import 'package:namida/controller/lyrics_integrations.dart';
 import 'package:namida/controller/miniplayer_controller.dart';
-import 'package:namida/controller/music_web_server/music_web_server_base.dart';
 import 'package:namida/controller/navigator_controller.dart';
-import 'package:namida/controller/now_playing_broadcaster.dart';
-import 'package:namida/controller/platform/permission_manager/permission_manager.dart';
-import 'package:namida/controller/platform/tray_manager/tray_manager.dart';
-import 'package:namida/controller/player_controller.dart';
-import 'package:namida/controller/party/party_player_gate.dart';
 import 'package:namida/controller/playlist_controller.dart';
 import 'package:namida/controller/queue_controller.dart';
-import 'package:namida/controller/rhythm_controller.dart';
 import 'package:namida/controller/settings_controller.dart';
-import 'package:namida/controller/smtc_controller.dart';
-import 'package:namida/controller/subtitles_controller.dart';
 import 'package:namida/controller/thumbnail_manager.dart';
-import 'package:namida/controller/tray_controller.dart';
-import 'package:namida/controller/vibrator_controller.dart';
 import 'package:namida/controller/video_controller.dart';
 import 'package:namida/controller/wakelock_controller.dart';
 import 'package:namida/controller/waveform_controller.dart';
@@ -67,43 +40,30 @@ import 'package:namida/core/translations/language.dart';
 import 'package:namida/core/utils.dart';
 import 'package:namida/main.dart';
 import 'package:namida/ui/dialogs/common_dialogs.dart';
-import 'package:namida/ui/widgets/eggs/eggs.dart';
 import 'package:namida/youtube/class/youtube_id.dart';
-import 'package:namida/youtube/controller/sponsorblock_controller.dart';
-import 'package:namida/youtube/controller/youtube_account_controller.dart';
 import 'package:namida/youtube/controller/youtube_controller.dart';
 import 'package:namida/youtube/controller/youtube_history_controller.dart';
 import 'package:namida/youtube/controller/youtube_info_controller.dart';
 import 'package:namida/youtube/controller/youtube_playlist_controller.dart';
 import 'package:namida/youtube/widgets/yt_thumbnail.dart';
+import 'package:namida/youtube/yt_utils.dart';
 
-part 'audio_handler.notification_buttons.dart';
-
-class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> with _NotificationButtonsMixin<Q> {
+class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> {
   @override
-  bool getLoudnessEnhancerEnabledTrackValue() => settings.player.replayGainType.value.isLoudnessEnhancerEnabled;
-  @override
-  bool getLoudnessEnhancerEnabledTrackValueR() => settings.player.replayGainType.valueR.isLoudnessEnhancerEnabled;
+  AudioPipeline? get audioPipeline => AudioPipeline(
+        androidAudioEffects: [
+          equalizer,
+          loudnessEnhancer,
+        ],
+      );
 
-  QueueSourceBase<Enum> latestQueueSource = QueueSource.others(null);
-
-  PartyPlayerGate? get partyGate => _partyGate;
-  PartyPlayerGate? _partyGate;
-
-  /// shown & changed instead of the user's own choice, null when nothing overrides it.
-  /// playback follows [PartyPlayerGate.getPlaybackRepeatMode] meanwhile.
-  final forcedRepeatMode = Rxn<PlayerRepeatMode>();
-
-  set partyGate(PartyPlayerGate? gate) {
-    _partyGate = gate;
-    if (gate == null) forcedRepeatMode.value = null;
-    refreshCrossfadeTransition();
-  }
-
-  bool get _willPlayWhenReady => playWhenReady.value;
+  late final equalizer = AndroidEqualizer();
+  late final loudnessEnhancer = AndroidLoudnessEnhancer();
 
   RxBaseCore<Duration?> get currentItemDuration => _currentItemDuration;
   final _currentItemDuration = Rxn<Duration>();
+
+  Timer? _resourcesDisposeTimer;
 
   @override
   AudioLoadConfiguration? get defaultAndroidLoadConfig {
@@ -118,108 +78,15 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   }
 
   NamidaAudioVideoHandler() {
-    AudioCacheController.inst.updateAudioCacheMap();
-    _initNotificationButtons();
-    playWhenReady.addListener(() {
-      final ye = playWhenReady.value;
-      CurrentColor.inst.switchColorPalettes(playWhenReady: ye);
-      WakelockController.inst.updatePlayPauseStatus(ye);
-      _refreshPlatformStatusDependersIsPlaying(ye);
-    });
-
-    YtVideoLikeManager.current.currentVideoLikeStatus.addListener(() {
-      if (displayFavouriteButtonAsLikeInNotification) _refreshNotificationFavouriteStatus();
-    });
-    settings.youtube.preferLikeButtonOverFavourite.addListener(_refreshNotificationFavouriteStatus);
-    YoutubeAccountController.current.activeAccountChannel.addListener(_refreshNotificationFavouriteStatus);
-
-    settings.player.repeatMode.addListener(_onRepeatModeChanged);
-    forcedRepeatMode.addListener(_onRepeatModeChanged);
-    // settings.player.shuffleReflectInQueue.addListener(resetGaplessPlaybackData);
-
-    // bool wasShuffleReflectingInQueue = isShuffleReflectingInQueue;
-    // void updateShuffleMode() {
-    //   final isReflecting = isShuffleReflectingInQueue;
-    //   setShuffleEnabled(playerRepeatMode == PlayerRepeatMode.shuffle && !isReflecting);
-    //   if (isReflecting && !wasShuffleReflectingInQueue) shuffleAllItems();
-    //   wasShuffleReflectingInQueue = isReflecting;
-    // }
-
-    // settings.player.repeatMode.addListener(updateShuffleMode);
-    // settings.player.shuffleReflectInQueue.addListener(updateShuffleMode);
-    // updateShuffleMode();
-
-    void updateQueueShuffled() async {
-      final wasShuffled = isQueueShuffled;
-      await setQueueShuffled(settings.player.shuffleQueue.value);
-      final shuffled = isQueueShuffled;
-      if (wasShuffled != shuffled) MiniPlayerController.inst.queueFollower.animateToCurrentItem();
-      refreshPlaybackStateModes();
-      _refreshNotificationButtonsIfShown(NotificationButton.shuffle);
-      SMTCController.instance?.updateShuffle(shuffled);
-    }
-
-    settings.player.shuffleQueue.addListener(updateQueueShuffled);
-    updateQueueShuffled();
-
-    final homeWidget = HomeWidgetController.instance;
-    if (homeWidget != null) {
-      settings.player.shuffleQueue.addListener(
-        () => homeWidget.updateShuffle(settings.player.shuffleQueue.value),
-      );
-      // -- the widget shows these before anything is ever played.
-      homeWidget.updateRepeatMode(displayRepeatMode, numberOfRepeats.value);
-      homeWidget.updateShuffle(settings.player.shuffleQueue.value);
-    }
-
-    final smtc = SMTCController.instance;
-    if (smtc != null) {
-      const int staleTimelineValue = -1;
-      int latestPositionSec = staleTimelineValue;
-      int? latestDurationMS;
-      void listener() {
-        final positionMS = currentPositionMS.value;
-        final durationMS = currentItemDuration.value?.inMilliseconds;
-        // -- no point calling each position change, only refreshes on second basis.
-        final positionSec = positionMS ~/ 1000;
-        if (positionSec == latestPositionSec && durationMS == latestDurationMS) return;
-        latestPositionSec = positionSec;
-        latestDurationMS = durationMS;
-        smtc.updateTimeline(positionMS, durationMS);
-      }
-
-      currentPositionMS.addListener(listener);
-      currentItemDuration.addListener(listener);
-    }
-
-    if (Platform.isWindows) {
-      WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress).ignoreError();
-      const int staleProgressValue = -1;
-      int latestProgress = staleProgressValue;
-      void taskbarListener() {
-        final durationMS = currentItemDuration.value?.inMilliseconds;
-        if (durationMS != null && durationMS > 0) {
-          final positionMS = currentPositionMS.value;
-          final progress = (positionMS / durationMS * 100).floor().clampInt(0, 100);
-          if (progress != latestProgress) {
-            latestProgress = progress;
-            WindowsTaskbar.setProgress(progress, 100).ignoreError();
-          }
-        } else {
-          if (latestProgress != staleProgressValue) {
-            latestProgress = staleProgressValue;
-            WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress).ignoreError();
-          }
-        }
-      }
-
-      currentPositionMS.addListener(taskbarListener);
-      currentItemDuration.addListener(taskbarListener);
-    }
-
-    _refreshWindowsTaskbar(playWhenReady.value, null);
-    _refreshTrayService(playWhenReady.value, null);
+    updateAudioCacheMap();
   }
+
+  Future<void> updateAudioCacheMap() async {
+    final map = await _getAllAudiosInCache.thready(AppDirs.AUDIOS_CACHE);
+    audioCacheMap = map;
+  }
+
+  var audioCacheMap = <String, List<AudioCacheDetails>>{};
 
   final currentVideoStream = Rxn<VideoStream>();
   final currentAudioStream = Rxn<AudioStream>();
@@ -238,157 +105,49 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
 
   VideoSourceOptions? _latestVideoOptions;
   Future<void> setAudioOnlyPlayback(bool audioOnly) async {
-    settings.youtube.isAudioOnlyMode.save(audioOnly);
+    settings.youtube.save(isAudioOnlyMode: audioOnly);
     if (audioOnly) {
       await super.setVideo(null);
     } else {
       if (_latestVideoOptions != null) await super.setVideo(_latestVideoOptions);
     }
-    if (_willPlayWhenReady) onPlayRaw();
   }
-
-  bool _canWriteTotalListenTime = true;
 
   @override
   Future<Map<String, int>> prepareTotalListenTime() async {
-    final file = File(AppPaths.TOTAL_LISTEN_TIME);
-    final tempFile = File('${file.path}${DEFileUtils.kAtomicTempSuffix}');
-    final fromFile = await _readTotalListenTime(tempFile) ?? await _readTotalListenTime(file);
-    if (fromFile == null) await _keepCorruptedTotalListenTimeAside(file);
-    final totals = fromFile ?? <String, int>{};
-    await _healTotalListenTimeFromDaily(totals);
-    return totals;
-  }
-
-  Future<void> _keepCorruptedTotalListenTimeAside(File file) async {
-    final hasData = await file.existsAndValid();
-    if (!hasData) return;
-    final nowMS = DateTime.now().millisecondsSinceEpoch;
     try {
-      await file.rename('${file.path}.corrupted_$nowMS');
+      final file = await File(AppPaths.TOTAL_LISTEN_TIME).create();
+      final map = await file.readAsJson();
+      return (map as Map<String, dynamic>).cast();
     } catch (_) {
-      _canWriteTotalListenTime = false;
+      return {};
     }
   }
 
-  Future<Map<String, int>?> _readTotalListenTime(File file) async {
-    final map = await file.readAsJson();
-    if (map is! Map<String, dynamic>) return null;
-    return map.cast();
+  Future<void> _updateTrackLastPosition(Track track, int lastPositionMS) async {
+    /// Saves a starting position in case the remaining was less than 30 seconds.
+    final remaining = track.durationMS - lastPositionMS;
+    final positionToSave = remaining <= 30000 ? 0 : lastPositionMS;
+
+    await Indexer.inst.updateTrackStats(track, lastPositionInMs: positionToSave);
   }
 
-  Future<void> _healTotalListenTimeFromDaily(Map<String, int> totals) async {
-    final daily = await ListenTimeController.inst.loadAll();
-    final dailySums = <String, int>{};
-    for (final dayTotals in daily.values) {
-      for (final e in dayTotals.entries) {
-        final key = e.key;
-        dailySums[key] = (dailySums[key] ?? 0) + e.value;
-      }
-    }
-    for (final e in dailySums.entries) {
-      final key = e.key;
-      final dailySum = e.value;
-      final current = totals[key] ?? 0;
-      if (dailySum > current) totals[key] = dailySum;
-    }
-  }
+  @override
+  FutureOr<void> tryRestoringLastPosition(Q item) {
+    if (item is Selectable) {
+      final minValueInSetMinutes = settings.player.minTrackDurationToRestoreLastPosInMinutes.value;
 
-  Future<void> _updateTrackLastPosition(Track track, int lastPositionMS, int? itemEndMS) async {
-    int dur = itemEndMS ?? track.durationMS;
-    if (dur <= 0) dur = currentItemDuration.value?.inMilliseconds ?? 0;
-
-    if (dur > 0) {
-      // -- save a starting position in case the remaining was less than 30 seconds.
-      final remaining = dur - lastPositionMS;
-      lastPositionMS = remaining <= 30000 ? 0 : lastPositionMS;
-    }
-
-    await Indexer.inst.updateTrackStats(track, lastPositionInMs: lastPositionMS);
-  }
-
-  Future<void> _updateYoutubeIDLastPosition(YoutubeID item, int lastPositionMS, int? itemEndMS) async {
-    int? dur = itemEndMS ?? (await YoutubeInfoController.utils.getVideoDuration(item.id))?.inMilliseconds;
-
-    if (dur == null || dur <= 0) dur = currentItemDuration.value?.inMilliseconds ?? 0;
-
-    if (dur > 0) {
-      // -- save a starting position in case the remaining was less than 30 seconds.
-      final remaining = dur - lastPositionMS;
-      lastPositionMS = remaining <= 30000 ? 0 : lastPositionMS;
-    }
-
-    await YoutubeController.inst.statsManager.updateStats(item, lastPositionInMs: lastPositionMS);
-  }
-
-  FutureOr<String?> _getItemAudioTrackId(Q item) async {
-    return item.executeAsync(
-      selectable: (finalItem) {
-        final track = finalItem.track.toTrackExt();
-        return track.statsRaw?.audioTrackId;
-      },
-      youtubeID: (finalItem) async {
-        final stats = await YoutubeController.inst.statsManager.getStats(finalItem);
-        return stats?.audioTrackId;
-      },
-    );
-  }
-
-  ({String key, Duration position})? _requestedStartPosition;
-
-  /// [position] is used once, and only if [item] is the next item to start playing. any other item discards it.
-  void requestStartPosition(Q item, Duration position) => _requestedStartPosition = (key: item.key, position: position);
-
-  void discardRequestedStartPosition() => _requestedStartPosition = null;
-
-  Duration? _takeRequestedStartPosition(Q item) {
-    final requested = _requestedStartPosition;
-    if (requested == null) return null;
-    _requestedStartPosition = null;
-    return requested.key == item.key ? requested.position : null;
-  }
-
-  /// the last position when restoring applies to [item], unless the start bookmark is further.
-  FutureOr<Duration?> _getItemInitialPosition(Q item, Duration? itemDuration) async {
-    final minValueInSetMinutes = settings.player.minTrackDurationToRestoreLastPosInMinutes.value;
-    final canRestoreLastPos = minValueInSetMinutes >= 0;
-    final canUseStartBookmark = canUseItemPlaybackRange;
-    if (!canRestoreLastPos && !canUseStartBookmark) return null;
-
-    final statsAndDurationMSFn = item.executeAsync<(PlayableItemStats?, int?)>(
-      selectable: (finalItem) {
-        final track = finalItem.track.toTrackExt();
-        final duration = itemDuration?.inMilliseconds ?? track.durationMS;
-        return (track.statsRaw, duration);
-      },
-      youtubeID: (finalItem) async {
-        Duration? duration;
-        if (canRestoreLastPos) duration = itemDuration ?? await YoutubeInfoController.utils.getVideoDuration(finalItem.id);
-        final stats = await YoutubeController.inst.statsManager.getStats(finalItem);
-        return (stats, duration?.inMilliseconds);
-      },
-    );
-
-    final statsAndDurationMS = statsAndDurationMSFn is Future ? await statsAndDurationMSFn : statsAndDurationMSFn;
-    final stats = statsAndDurationMS?.$1;
-    if (stats == null) return null;
-
-    int lastPosMS = 0;
-    if (canRestoreLastPos) {
-      final minValueInSetMS = minValueInSetMinutes * 60 * 1000;
-      final seekValueInMS = settings.player.seekDurationInSeconds.value * 1000;
-      final durationMS = statsAndDurationMS!.$2;
-      final statsLastPosMS = stats.lastPositionInMs;
-      // -- only seek if not at the start of track.
-      if (durationMS != null && statsLastPosMS >= seekValueInMS) {
-        if (durationMS >= minValueInSetMS) {
-          lastPosMS = statsLastPosMS;
+      if (minValueInSetMinutes >= 0) {
+        final minValueInSetMS = minValueInSetMinutes * 60 * 1000;
+        final seekValueInMS = settings.player.seekDurationInSeconds.value * 1000;
+        final track = item.track.toTrackExt();
+        final lastPos = track.stats?.lastPositionInMs;
+        // -- only seek if not at the start of track.
+        if (lastPos != null && lastPos >= seekValueInMS && track.durationMS >= minValueInSetMS) {
+          return seek(lastPos.milliseconds);
         }
       }
     }
-    final startMS = canUseStartBookmark ? PlayableBookmark.findRolePositionMS(stats.bookmarks, PlayableBookmarkRole.start) : null;
-    final positionMS = lastPosMS.withMinimum(startMS ?? 0);
-    return positionMS > 0 ? positionMS.milliseconds : null;
   }
 
   // =================================================================================
@@ -408,7 +167,7 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
       exectuteOn = currentItem.value;
       knownDur = currentItemDuration.value;
     }
-    exectuteOn?.execute(
+    exectuteOn?._execute(
       selectable: (finalItem) {
         _notificationUpdateItemSelectable(
           item: finalItem,
@@ -420,6 +179,7 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
       youtubeID: (finalItem) {
         _notificationUpdateItemYoutubeID(
           item: finalItem,
+          isItemFavourite: finalItem.isFavourite,
           itemIndex: currentIndex.value,
           youtubeIdMediaItem: youtubeIdMediaItem,
         );
@@ -427,241 +187,29 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
     );
   }
 
-  bool _isYoutubeIDFavouriteOrLiked(YoutubeID item) {
-    if (YtVideoLikeManager.preferLikeOverFavourite) {
-      final likeManager = YtVideoLikeManager.current;
-      return likeManager.currentVideoLikeStatus.value == LikeStatus.liked && likeManager.pageRx.value?.videoId == item.id;
-    }
-    return item.isFavourite;
-  }
-
-  int _notificationUpdateGeneration = 0;
-
   void _notificationUpdateItemSelectable({
     required Selectable item,
     required bool isItemFavourite,
     required int itemIndex,
     required Duration? duration,
-  }) async {
-    final generation = ++_notificationUpdateGeneration;
-    final media = await item.toMediaItem(currentIndex.value, currentQueue.value.length, duration, isItemFavourite);
-    if (generation != _notificationUpdateGeneration) return;
-    final publishedMedia = LyricsIntegrations.prepareMediaItem(media);
-    mediaItem.add(publishedMedia);
-    playbackState.add(_transformEvent(PlaybackEvent(currentIndex: currentIndex.value), item, isItemFavourite, itemIndex));
-
-    _refreshPlatformStatusDependers(media, playWhenReady.value, isItemFavourite);
+  }) {
+    mediaItem.add(item.toMediaItem(currentIndex.value, currentQueue.value.length, duration));
+    playbackState.add(transformEvent(PlaybackEvent(currentIndex: currentIndex.value), isItemFavourite, itemIndex));
   }
 
   void _notificationUpdateItemYoutubeID({
     required YoutubeID item,
+    required bool isItemFavourite,
     required int itemIndex,
     required YoutubeIDToMediaItemCallback? youtubeIdMediaItem,
-  }) async {
-    youtubeIdMediaItem ??= (index, ql, isFavourite) {
-      return item.toMediaItem(item.id, _ytNotificationVideoInfo, _ytNotificationVideoThumbnail, index, ql, currentItemDuration.value, isFavourite);
+  }) {
+    youtubeIdMediaItem ??= (index, ql) {
+      return item.toMediaItem(item.id, _ytNotificationVideoInfo, _ytNotificationVideoThumbnail, index, ql, currentItemDuration.value);
     };
     final index = currentIndex.value;
     final ql = currentQueue.value.length;
-    final isItemFavourite = _isYoutubeIDFavouriteOrLiked(item);
-    final generation = ++_notificationUpdateGeneration;
-    final media = await youtubeIdMediaItem(index, ql, isItemFavourite);
-    if (generation != _notificationUpdateGeneration) return;
-    final publishedMedia = LyricsIntegrations.prepareMediaItem(media);
-    mediaItem.add(publishedMedia);
-    playbackState.add(_transformEvent(PlaybackEvent(currentIndex: index), item, isItemFavourite, itemIndex));
-    _refreshPlatformStatusDependers(media, playWhenReady.value, isItemFavourite);
-  }
-
-  /// for extras arriving after [media] was published, ignored once another item took over.
-  void republishMediaItem(MediaItem media) {
-    if (mediaItem.value?.id != media.id) return;
-    mediaItem.add(media);
-  }
-
-  void _refreshNotificationFavouriteStatus() {
-    final item = currentItem.value;
-    if (item is! YoutubeID) return;
-    refreshNotification(item);
-  }
-
-  void _refreshPlatformStatusDependersIsPlaying(bool isPlaying) {
-    SMTCController.instance?.onPlayPause(isPlaying);
-    HomeWidgetController.instance?.updateIsPlaying(isPlaying);
-    _refreshWindowsTaskbar(isPlaying, null);
-    _refreshTrayService(isPlaying, null);
-    NowPlayingBroadcaster.inst.onPlayingChanged(isPlaying, positionMS: currentPositionMS.value);
-  }
-
-  void _refreshPlatformStatusDependers(MediaItem media, bool isPlaying, bool isFavourite) {
-    SMTCController.instance?.updateMetadata(media);
-    NowPlayingBroadcaster.inst.onItemChanged(media, isPlaying: isPlaying, positionMS: currentPositionMS.value);
-    HomeWidgetController.instance?.updateAll(
-      title: media.displayTitle ?? media.title,
-      message: media.displaySubtitle ?? media.artist ?? media.album,
-      imageFileUri: media.artUri,
-      isPlaying: isPlaying,
-      isFavourite: isFavourite,
-      isFavouriteAsLike: displayFavouriteButtonAsLikeInNotification,
-      repeatMode: displayRepeatMode,
-      repeatCount: numberOfRepeats.value,
-      shuffle: settings.player.shuffleQueue.value,
-    );
-    _refreshWindowsTaskbar(isPlaying, isFavourite);
-    _refreshTrayService(isPlaying, isFavourite);
-  }
-
-  void _refreshWindowsTaskbar(bool isPlaying, bool? isFavourite) async {
-    if (Platform.isWindows) {
-      final trayIcons = TrayIcons.windows;
-      ThumbnailToolbarAssetIcon getIco(String path) => ThumbnailToolbarAssetIcon(path);
-
-      isFavourite ??= currentItem.value?.execute(selectable: (finalItem) => finalItem.track.isFavourite, youtubeID: _isYoutubeIDFavouriteOrLiked);
-      final onFavOrUnfavPress = Player.inst.toggleFavouriteForCurrentItem;
-
-      final isLike = displayFavouriteButtonAsLikeInNotification;
-
-      final repeat = displayRepeatMode;
-      final repeatText = repeat.buildText();
-      final repeatIco = trayIcons.forRepeatMode(repeat);
-
-      void onRepeatPress() {
-        userCycleRepeatMode();
-        _refreshWindowsTaskbar(_willPlayWhenReady, null);
-      }
-
-      try {
-        String? title = mediaItem.value?.displayTitle ?? mediaItem.value?.title;
-        if (title == null || title.isEmpty) {
-          title = 'Namida';
-        } else {
-          title = '$title • Namida';
-        }
-        await Future.wait([
-          WindowsTaskbar.setWindowTitle(title).ignoreError(),
-          if (currentItem.value != null) // idk it just breaks if set after disposing
-            WindowsTaskbar.setThumbnailToolbar(
-              [
-                if (isFavourite == true)
-                  ThumbnailToolbarButton(
-                    getIco(isLike ? trayIcons.liked : trayIcons.favorited),
-                    isLike ? lang.liked : lang.removeFromFavourites,
-                    onFavOrUnfavPress,
-                  )
-                else if (isFavourite == false)
-                  ThumbnailToolbarButton(
-                    getIco(isLike ? trayIcons.like : trayIcons.favorite),
-                    isLike ? lang.like : lang.addToFavourites,
-                    onFavOrUnfavPress,
-                  ),
-                ThumbnailToolbarButton(
-                  getIco(repeatIco),
-                  repeatText,
-                  onRepeatPress,
-                ),
-                ThumbnailToolbarButton(
-                  getIco(trayIcons.previous),
-                  lang.previous,
-                  Player.inst.previous,
-                ),
-                isPlaying
-                    ? ThumbnailToolbarButton(
-                        getIco(trayIcons.pause),
-                        lang.pause,
-                        Player.inst.pause,
-                      )
-                    : ThumbnailToolbarButton(
-                        getIco(trayIcons.play),
-                        lang.play,
-                        Player.inst.play,
-                      ),
-                ThumbnailToolbarButton(
-                  getIco(trayIcons.next),
-                  lang.next,
-                  Player.inst.next,
-                ),
-                ThumbnailToolbarButton(
-                  getIco(trayIcons.stop),
-                  lang.stop,
-                  () => Player.inst.pause().whenComplete(Player.inst.dispose),
-                  mode: ThumbnailToolbarButtonMode.dismissionClick,
-                ),
-              ],
-            ).ignoreError(),
-        ]);
-      } catch (_) {}
-    }
-  }
-
-  void _refreshTrayService(bool isPlaying, bool? isFavourite) async {
-    final tc = TrayController.instance;
-    if (tc != null) {
-      final trayIcons = TrayIcons.platform();
-
-      isFavourite ??= currentItem.value?.execute(selectable: (finalItem) => finalItem.track.isFavourite, youtubeID: _isYoutubeIDFavouriteOrLiked);
-      final isLike = displayFavouriteButtonAsLikeInNotification;
-
-      String title = mediaItem.value?.displayTitle ?? mediaItem.value?.title ?? 'Chilling...';
-      if (title.length > 48) {
-        title = '${title.substring(0, 48)}...';
-      }
-      final menu = TrayMenu(
-        items: [
-          TrayMenuItem(
-            key: TrayMenuKey.nowPlaying,
-            icon: trayIcons?.icStatMusicnote,
-            label: title,
-            disabled: true,
-          ),
-          const TrayMenuItem.separator(),
-          TrayMenuItem(
-            key: TrayMenuKey.previous,
-            icon: trayIcons?.previous,
-            label: lang.previous,
-          ),
-          TrayMenuItem(
-            key: TrayMenuKey.playPause,
-            label: isPlaying ? lang.pause : lang.play,
-            icon: isPlaying ? trayIcons?.pause : trayIcons?.play,
-          ),
-          TrayMenuItem(
-            key: TrayMenuKey.next,
-            icon: trayIcons?.next,
-            label: lang.next,
-          ),
-          // -- always present, the linux tray can only update a menu that kept its shape
-          TrayMenuItem(
-            key: TrayMenuKey.favourite,
-            icon: isFavourite == true ? (isLike ? trayIcons?.liked : trayIcons?.favorited) : (isLike ? trayIcons?.like : trayIcons?.favorite),
-            label: isFavourite == true ? (isLike ? lang.liked : lang.removeFromFavourites) : (isLike ? lang.like : lang.addToFavourites),
-            disabled: isFavourite == null,
-          ),
-          const TrayMenuItem.separator(),
-          TrayMenuItem(
-            key: TrayMenuKey.showWindow,
-            icon: trayIcons?.showWindow,
-            label: lang.open,
-          ),
-          TrayMenuItem(
-            key: TrayMenuKey.miniLyricsWindow,
-            icon: trayIcons?.icStatMusicnote,
-            label: lang.miniLyricsWindow,
-          ),
-          const TrayMenuItem.separator(),
-          TrayMenuItem(
-            key: TrayMenuKey.exit,
-            icon: trayIcons?.stop,
-            label: lang.exit,
-          ),
-        ],
-      );
-      tc.update(menu, title);
-    }
-  }
-
-  void refreshPlatformIcons() {
-    _refreshWindowsTaskbar(_willPlayWhenReady, null);
-    _refreshTrayService(_willPlayWhenReady, null);
+    mediaItem.add(youtubeIdMediaItem(index, ql));
+    playbackState.add(transformEvent(PlaybackEvent(currentIndex: index), isItemFavourite, itemIndex));
   }
 
   // =================================================================================
@@ -673,25 +221,10 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   // ================================== QueueManager Overriden ====================================
 
   @override
-  Object identifyBy(Q element) {
-    return element.execute(
-          selectable: (finalItem) => finalItem.track.path,
-          youtubeID: (finalItem) => finalItem.id,
-        ) ??
-        '';
-  }
-
-  @override
   void onIndexChanged(int newIndex, Q newItem) {
     refreshNotification(newItem);
-    ArtworkPrefetcher.inst.prefetchAround(newIndex);
-    final gate = partyGate;
-    if (gate == null) {
-      settings.extra.lastPlayedIndex.save(newIndex);
-    } else {
-      gate.onLocalIndexChanged(newIndex);
-    }
-    newItem.execute(
+    settings.extra.save(lastPlayedIndex: newIndex);
+    newItem._execute(
       selectable: (finalItem) {
         CurrentColor.inst.updatePlayerColorFromTrack(finalItem, newIndex);
       },
@@ -706,65 +239,59 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
     await super.onQueueChanged();
     if (currentQueue.value.isEmpty) {
       CurrentColor.inst.resetCurrentPlayingTrack();
-      // -- party clears etc dont snap the player back by themselves
-      final miniplayer = MiniPlayerController.inst;
-      miniplayer.snapToMini(haptic: miniplayer.isInQueue);
+      if (MiniPlayerController.inst.isInQueue) MiniPlayerController.inst.snapToMini();
       // await pause();
       await [
         onDispose(),
-        if (partyGate == null) QueueController.inst.emptyLatestQueue(),
+        QueueController.inst.emptyLatestQueue(),
       ].execute();
     } else {
       refreshNotification(currentItem.value);
-      // -- a party queue never replaces the user's persisted one
-      if (partyGate == null) await QueueController.inst.updateLatestQueue(currentQueue.value, originalIndices: currentQueue.originalIndices, source: latestQueueSource);
+      await QueueController.inst.updateLatestQueue(currentQueue.value);
     }
   }
 
   @override
   Future<void> onReorderItems(int currentIndex, Q itemDragged) async {
-    super.onReorderItems(currentIndex, itemDragged);
-    itemDragged.execute(
+    await super.onReorderItems(currentIndex, itemDragged);
+
+    refreshNotification();
+
+    itemDragged._execute(
       selectable: (finalItem) => CurrentColor.inst.updatePlayerColorFromTrack(null, currentIndex, updateIndexOnly: true),
       youtubeID: (finalItem) {},
     );
-  }
 
-  bool canJoinCurrentQueue(Q? newItem) {
-    if (settings.mixedQueue.value || partyGate?.forcesMixedQueue == true) return true;
-    if (currentQueue.value.isEmpty) return true;
-
-    // this is what keeps local & youtube separated. this shall be removed if mixed playback ever got supported.
-    final current = currentItem.value;
-    if (newItem is Selectable && current is! Selectable) return false;
-    if (newItem is YoutubeID && current is! YoutubeID) return false;
-    return true;
+    await QueueController.inst.updateLatestQueue(currentQueue.value);
   }
 
   @override
   FutureOr<void> beforeQueueAddOrInsert(Iterable<Q> items) async {
-    final newItem = items.firstOrNull;
-    if (canJoinCurrentQueue(newItem)) return;
+    if (settings.mixedQueue.value) return;
+    if (currentQueue.value.isEmpty) return;
 
-    final wasPlayWhenReady = playWhenReady.value;
-    await clearQueue();
-    await onDispose();
-    setPlayWhenReady(wasPlayWhenReady);
+    // this is what keeps local & youtube separated. this shall be removed if mixed playback ever got supported.
+    final current = currentItem.value;
+    final newItem = items.firstOrNull;
+    if (newItem is Selectable && current is! Selectable) {
+      await clearQueue();
+    } else if (newItem is YoutubeID && current is! YoutubeID) {
+      await clearQueue();
+    }
   }
 
   @override
   FutureOr<void> clearQueue() async {
     videoPlayerInfo.value = null;
-    VideoController.inst.dropVideoFrameHold();
     Lyrics.inst.resetLyrics();
     WaveformController.inst.resetWaveform();
     CurrentColor.inst.resetCurrentPlayingTrack();
-    VideoController.inst.currentVideoConfig.resetAll();
+
+    VideoController.inst.currentVideo.value = null;
+    VideoController.inst.currentYTStreams.value = null;
+    VideoController.inst.currentPossibleLocalVideos.clear();
 
     YoutubeInfoController.current.resetAll();
-
-    currentPositionMS.value = 0;
-    _currentItemDuration.value = null;
 
     currentVideoStream.value = null;
     currentAudioStream.value = null;
@@ -778,9 +305,9 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   }
 
   @override
-  Future<void>? beforeSkippingToItem() {
+  Future<void> beforeSkippingToItem() async {
+    await super.beforeSkippingToItem(); // saving last position & waiting for reorder/removing.
     NamidaNavigator.inst.popAllMenus();
-    return super.beforeSkippingToItem(); // saving last position & waiting for reorder/removing.
   }
 
   @override
@@ -788,44 +315,28 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
     required int playAtIndex,
     required Iterable<Q> queue,
     bool shuffle = false,
-    bool shuffleKeepingItem = false,
-    List<int>? originalIndices,
     bool startPlaying = true,
     int? maximumItems,
     void Function()? onQueueEmpty,
     void Function()? onIndexAndQueueSame,
-    void Function(List<Q> finalizedQueue, List<int>? originalIndices)? onQueueDifferent,
+    void Function(List<Q> finalizedQueue)? onQueueDifferent,
     void Function(Q currentItem)? onAssigningCurrentItem,
     bool Function(Q? currentItem, Q itemToPlay)? canRestructureQueueOnly,
-    void Function(QueueSnapshot<Q>? previousQueue)? onRestructuringQueue,
     Id Function(Q currentItem)? duplicateRemover,
   }) async {
     await beforeQueueAddOrInsert(queue);
-    final wasPlayWhenReady = playWhenReady.value;
-    setPlayWhenReady(startPlaying);
+    if (startPlaying) setPlayWhenReady(true);
     await super.assignNewQueue(
       playAtIndex: playAtIndex,
       queue: queue,
       maximumItems: maximumItems,
+      startPlaying: startPlaying,
       shuffle: shuffle,
-      shuffleKeepingItem: shuffleKeepingItem,
-      originalIndices: originalIndices,
-      onIndexAndQueueSame: () {
-        // -- nothing new started, the current item keeps its play state
-        setPlayWhenReady(wasPlayWhenReady);
-        onIndexAndQueueSame?.call();
-      },
+      onIndexAndQueueSame: onIndexAndQueueSame,
       onQueueDifferent: onQueueDifferent,
       onQueueEmpty: onQueueEmpty,
       onAssigningCurrentItem: onAssigningCurrentItem,
-      onRestructuringQueue: (previousQueue) {
-        if (!startPlaying) setPlayWhenReady(wasPlayWhenReady);
-        if (playWhenReady.value && !isPlaying.value) play();
-        VibratorController.light();
-        onRestructuringQueue?.call(previousQueue);
-      },
-      canRestructureQueueOnly:
-          canRestructureQueueOnly ??
+      canRestructureQueueOnly: canRestructureQueueOnly ??
           (currentItem, itemToPlay) {
             if (itemToPlay is Selectable && currentItem is Selectable) {
               return itemToPlay.track.path == currentItem.track.path;
@@ -851,32 +362,21 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
 
   @override
   FutureOr<int> itemToDurationInSeconds(Q item) async {
-    return (await item.execute<Future<int?>>(
+    return (await item._execute<Future<int?>>(
           selectable: (finalItem) async {
             final dur = finalItem.track.durationMS;
             if (dur > 0) {
               return dur ~/ 1000;
             } else {
-              final ap = Player.createTempPlayer();
-              try {
-                final d = await ap.setSource(
-                  ItemPrepareConfig(
-                    await finalItem.toAudioSource(0, 1, null, cache: false),
-                    index: 0,
-                    initialPosition: null,
-                    audioTrackId: null,
-                    videoOptions: null,
-                  ),
-                );
-                return d?.inSeconds ?? 0;
-              } finally {
-                ap.stop();
-                ap.dispose();
-              }
+              final ap = AudioPlayer();
+              final d = await ap.setFilePath(finalItem.track.path);
+              ap.stop();
+              ap.dispose();
+              return d?.inSeconds ?? 0;
             }
           },
           youtubeID: (finalItem) async {
-            final durSecCache = await YoutubeInfoController.utils.getVideoDurationSeconds(finalItem.id);
+            final durSecCache = YoutubeInfoController.utils.getVideoDurationSeconds(finalItem.id);
             return durSecCache;
           },
         )) ??
@@ -884,25 +384,15 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   }
 
   @override
-  String? itemToTotalListenTimeKey(Q? item) {
-    return item?.execute(
-      selectable: (_) => LibraryCategory.localTracks,
-      youtubeID: (_) => LibraryCategory.youtube,
-    );
-  }
-
-  @override
   FutureOr<void> onItemMarkedListened(Q item, int listenedSeconds, double listenedPercentage) async {
-    // -- screenshots play tracks, the seeded history must stay as is
-    if (kScreenshotsMode) return;
-    await item.execute(
+    await item._execute(
       selectable: (finalItem) async {
         final newTrackWithDate = TrackWithDate(
           dateAdded: currentTimeMS,
           track: finalItem.track,
+          source: TrackSource.local,
         );
         await HistoryController.inst.addTracksToHistory([newTrackWithDate]);
-        if (finalItem.track.isNetwork) ServerListensReporter.inst.onListened(newTrackWithDate);
       },
       youtubeID: (finalItem) async {
         final dateAddedMS = DateTime.now().millisecondsSinceEpoch;
@@ -923,95 +413,23 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   );
   bool? _pausedTemporarily;
 
-  final isLoadingCurrentItem = false.obs;
-  int _latestItemLoadId = 0;
-
-  Future<void> _freePlayerTemporarily() async {
-    // -- can cause issues, disabled currently.
-    // return super.freePlayer();
-  }
-
   @override
-  FutureOr<ItemPrepareConfig<Q, UriSource>?> prepareItem(Q item, int index) async {
-    return await item.executeAsync(
-      selectable: (finalItem) async {
-        if (_shouldSkipExplicit(finalItem)) return null;
-        return _itemToPrepareConfigSelectable(item, finalItem, index, null);
-      },
-      youtubeID: (finalItem) async {
-        return _itemToPrepareConfigYoutubeID(item, finalItem, index);
-      },
-    );
-  }
-
-  bool _shouldSkipExplicit(Selectable item) => settings.player.skipExplicitTracks.value && item.track.toTrackExt().explicitStatus == ExplicitStatus.explicit;
-
-  /// pauses when there is nothing left to skip to, otherwise the previous item would keep playing under this one.
-  Future<void> _skipExplicitItem(Q item, Function skipItem) async {
-    String toMessage(int total) => '${lang.skippedExplicitTracks}: $total';
-    snackyy(
-      icon: TagField.explicit.toIcon(),
-      message: toMessage(1),
-      top: false,
-      displayDuration: SnackDisplayDuration.mediumLow,
-      animationDurationMS: 400,
-      merge: SnackbarMerge(
-        group: .explicitTracksSkipped,
-        count: 1,
-        toMessage: toMessage,
-      ),
-    );
-    await skipItem();
-    if (currentItem.value == item) await pause();
-  }
-
-  @override
-  Future<void> onItemPlay(Q item, int index, Function skipItem, ItemPreparedPlayerInfo<Q>? preparedItemInfo) {
-    final itemLoadId = ++_latestItemLoadId;
-    isLoadingCurrentItem.value = true;
-    final requestedStartPosition = _takeRequestedStartPosition(item);
+  Future<void> onItemPlay(Q item, int index, bool Function() startPlaying, Function skipItem) async {
     _currentItemDuration.value = null;
-    cancelPlayErrorSkipTimer();
-    if (!defaultGaplessEnabled) {
-      // -- this was added to prevent multiple skips when spamming play/pause at the end of playback
-      // -- but it's not needed for gapless, otherwise the state will stay stuck at this value
-      currentState.value = null;
-    }
-
-    VideoController.inst.holdVideoFrameFor(item);
-
-    // -- should be done here so that if info fetching takes time, crossfade out still works.
-    // -- otherwise the previous item would keep playing indefinetly.
-    beginEarlyCrossFadeOutIfRequired();
-    RhythmController.inst.onItemPlaying();
-    if (settings.enablePartyModeColorSwap.value) CurrentColor.inst.switchColorPalettes(item: item);
-    final loading = _fnLimiter.executeFuture(
+    await _fnLimiter.executeFuture(
       () async {
-        return await item.execute(
+        return await item._execute(
           selectable: (finalItem) async {
-            final qs = finalItem.trackWithDate?.queueSource;
-            if (qs != null && qs.tracksLatestPlayed) {
-              QueueController.latestPlayedForSourceManager.update(qs, finalItem);
-            }
-            if (QueueSourceEnum.queuePage.supportResuming && QueueSourceBase.resumingEnabled) {
-              QueueController.inst.updateLatestPlayedForCurrentQueue(finalItem, alreadyUpdatedSource: qs);
-            }
-
-            await onItemPlaySelectable(item, finalItem, index, skipItem, preparedItemInfo: preparedItemInfo, requestedStartPosition: requestedStartPosition);
+            await onItemPlaySelectable(item, finalItem, index, startPlaying, skipItem);
           },
           youtubeID: (finalItem) async {
-            final qs = finalItem.queueSource;
-            if (qs != null && qs.tracksLatestPlayed) {
-              QueueController.latestPlayedForSourceManager.update(qs, finalItem);
-            }
-
-            await onItemPlayYoutubeID(item, finalItem, index, skipItem, preparedItemInfo: preparedItemInfo, requestedStartPosition: requestedStartPosition);
-            tryAddingMixPlaylist(finalItem.id);
+            await onItemPlayYoutubeID(item, finalItem, index, startPlaying, skipItem);
+            _tryAddingMixPlaylist(finalItem.id);
           },
         );
       },
       onRapidDetected: () {
-        if (playWhenReady.value) {
+        if (isPlaying.value) {
           _pausedTemporarily = true;
           pause();
         }
@@ -1023,9 +441,6 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
         }
       },
     );
-    return loading.whenComplete(() {
-      if (itemLoadId == _latestItemLoadId) isLoadingCurrentItem.value = false;
-    });
   }
 
   Timer? _playErrorSkipTimer;
@@ -1036,168 +451,26 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
     playErrorRemainingSecondsToSkip.value = 0;
   }
 
-  void _startPlayErrorSkipCountdown(void Function() onCountdownEnd) {
-    cancelPlayErrorSkipTimer();
-    playErrorRemainingSecondsToSkip.value = 7;
-
-    _playErrorSkipTimer = Timer.periodic(
-      const Duration(seconds: 1),
-      (timer) {
-        playErrorRemainingSecondsToSkip.value--;
-        if (playErrorRemainingSecondsToSkip.value <= 0) {
-          onCountdownEnd();
-          timer.cancel();
-        }
-      },
-    );
-  }
-
-  void _onTrackPlayError(Track tr, Object e, StackTrace st, Function skipItem) {
-    onPauseRaw();
-    _startPlayErrorSkipCountdown(() {
-      NamidaNavigator.inst.closeDialog();
-      skipItem();
-    });
-    NamidaDialogs.inst.showTrackDialog(
-      tr,
-      errorPlayingTrack: e,
-      source: QueueSource.playerQueue,
-    );
-    logger.error('Error playing file', e: e, st: st);
-  }
-
-  ({int loadId, int positionMS})? _ytPlayErrorLastRetry;
-
-  // -- mid-play errors are mostly expired urls or network drops, a reload usually fixes them
-  Future<void> _onYoutubePlayError(YoutubeID item, Object e, StackTrace st) async {
-    logger.error('Error playing video', e: e, st: st);
-    final loadId = _latestItemLoadId;
-    final positionMS = currentPositionMS.value;
-    final lastRetry = _ytPlayErrorLastRetry;
-    final canRetry = lastRetry == null || lastRetry.loadId != loadId || positionMS > lastRetry.positionMS;
-    if (canRetry) {
-      _ytPlayErrorLastRetry = (loadId: loadId, positionMS: positionMS);
-      final didReload = await onItemPlayYoutubeIDSetAudio(
-        mainStreams: YoutubeInfoController.current.currentYTStreams.value,
-        stream: currentAudioStream.value,
-        cachedFile: null,
-        useCache: true,
-        videoId: item.id,
-      ).catchError((_) => false);
-      if (didReload || loadId != _latestItemLoadId) return;
-    }
-
-    _pauseAndSkipYTAfterCountdown('$e');
-  }
-
-  void _pauseAndSkipYTAfterCountdown(String reason) {
-    onPauseRaw();
-    _startPlayErrorSkipCountdown(() {
-      if (currentQueue.value.length > 1) skipToNext();
-    });
-    snackyy(
-      title: 'Error playing video, skipping...',
-      message: 'Reason: $reason',
-      top: false,
-      isError: true,
-      displayDuration: SnackDisplayDuration.tutorial,
-      button: SnackbarButton(
-        text: lang.cancel,
-        function: cancelPlayErrorSkipTimer,
-      ),
-    );
-  }
-
-  @override
-  void onPlaybackError(Object e, StackTrace st) {
-    // -- no skipping, every item would fail the same
-    if (e is AudioOutputUnavailableException) {
-      snackyy(
-        title: lang.error,
-        message: lang.outputDeviceUnavailable,
-        top: false,
-        isError: true,
-      );
-      return;
-    }
-    final item = currentItem.value;
-    item?.execute(
-      selectable: (finalItem) => _onTrackPlayError(finalItem.track, e, st, skipToNext),
-      youtubeID: (finalItem) => _onYoutubePlayError(finalItem, e, st),
-    );
-  }
-
-  Future<ItemPrepareConfigSelectable<Q, UriSource>> _itemToPrepareConfigSelectable(
-    Q pi,
-    Selectable item,
-    int index,
-    Duration? duration, {
-    CurrentVideoConfig? configToUpdate,
-  }) async {
-    final isVideo = item is Video;
-    final tr = item.track;
-    duration ??= Duration(milliseconds: tr.durationMS);
-    configToUpdate ??= CurrentVideoConfig();
-    final initialVideo = await VideoController.inst.updateCurrentVideo(tr, returnEarly: true, configToUpdate: configToUpdate);
-    final videoOptions = !settings.enableVideoPlayback.value
-        ? null
-        : initialVideo == null
-        ? isVideo
-              ? VideoSourceOptions(
-                  source: await item.toAudioSource(currentIndex.value, currentQueue.value.length, duration),
-                  loop: false,
-                  videoOnly: true,
-                )
-              : null
-        : VideoSourceOptions(
-            source: await initialVideo.toVideoSource(),
-            loop: VideoController.inst.canLoopVideo(initialVideo, duration.inMilliseconds),
-            videoOnly: isVideo,
-            durationMS: initialVideo.durationMS,
-            startOffsetMS: VideoController.inst.getVideoStartOffsetMS(tr),
-          );
-    return ItemPrepareConfigSelectable(
-      await tr.toAudioSource(currentIndex.value, currentQueue.value.length, duration),
-      itemExists: await tr.exists(),
-      item: pi,
-      videoOptions: videoOptions,
-      index: index,
-      initialPosition: await _getItemInitialPosition(pi, duration),
-      audioTrackId: await _getItemAudioTrackId(pi),
-      videoUpdateConfig: configToUpdate,
-    );
-  }
-
-  Future<void> onItemPlaySelectable(
-    Q pi,
-    Selectable item,
-    int index,
-    Function skipItem, {
-    required ItemPreparedPlayerInfo<Q>? preparedItemInfo,
-    required Duration? requestedStartPosition,
-  }) async {
-    if (_shouldSkipExplicit(item)) return _skipExplicitItem(pi, skipItem);
+  Future<void> onItemPlaySelectable(Q pi, Selectable item, int index, bool Function() startPlaying, Function skipItem) async {
     final tr = item.track;
     videoPlayerInfo.value = null;
-    Lyrics.inst.resetLyrics(hide: false);
-    WaveformController.inst.resetWaveform();
-    VideoController.inst.currentVideoConfig.resetAll();
-    YoutubeInfoController.current.resetAll();
-
-    if (tr.isPhysical) {
-      WaveformController.inst.generateWaveform(
-        path: tr.path,
-        duration: Duration(milliseconds: tr.durationMS),
-        stillPlaying: (path) {
-          final current = currentItem.value;
-          return current is Selectable && path == current.track.path;
-        },
-      );
+    if (settings.player.replayGain.value) {
+      final vol = item.track.toTrackExt().gainData?.calculateGainAsVolume();
+      _userPlayerVolume = vol ?? 0.75; // save in memory only
     }
-    Lyrics.inst.updateLyrics(pi).ignoreError();
-    Subtitles.inst.onItemChange(pi).ignoreError();
+    final isVideo = item is Video;
+    Lyrics.inst.resetLyrics();
+    WaveformController.inst.resetWaveform();
+    WaveformController.inst.generateWaveform(
+      path: tr.path,
+      duration: Duration(milliseconds: tr.durationMS),
+      stillPlaying: (path) {
+        final current = currentItem.value;
+        return current is Selectable && path == current.track.path;
+      },
+    );
 
-    Duration? duration = tr.durationMS.milliseconds;
+    Duration? duration;
     bool checkInterrupted() {
       if (item != currentItem.value) {
         return true;
@@ -1207,23 +480,16 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
       }
     }
 
-    if (tr.path.startsWith('/namida_dummy/')) return;
-    if (checkInterrupted()) return; // -- refresh duration
+    final initialVideo = await VideoController.inst.updateCurrentVideo(tr, returnEarly: true);
+
+    if (checkInterrupted()) return;
 
     // -- generating artwork in case it wasnt, to be displayed in notification
-    final imagePath = tr.pathToImage;
-    File(imagePath).exists().then((exists) {
+    File(tr.pathToImage).exists().then((exists) {
       // -- we check if it exists to avoid refreshing notification redundently.
       // -- otherwise `getArtwork` already handles duplications.
       if (!exists) {
-        Indexer.inst
-            .getArtwork(
-              imagePath: imagePath,
-              track: tr,
-              compressed: false,
-              checkFileFirst: false,
-            )
-            .then((value) => refreshNotification());
+        Indexer.inst.getArtwork(imagePath: tr.pathToImage, trackPath: tr.path, compressed: false, checkFileFirst: false).then((value) => refreshNotification());
       }
     });
 
@@ -1233,30 +499,26 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
     //   YoutubeInfoController.history.markVideoWatched(videoId: trackYoutubeId, streamResult: null, errorOnMissingParam: false);
     // }
 
-    ItemPrepareConfig<Q, UriSource>? preparedConfig = preparedItemInfo?.config;
-
-    if (preparedConfig is ItemPrepareConfigSelectable<Q, UriSource>) {
-      VideoController.inst.currentVideoConfig.updateFrom(preparedConfig.videoUpdateConfig);
-    }
     Future<Duration?> setPls() async {
-      bool itemReallyExists = preparedConfig?.itemExists == true ? true : tr.existsSync();
-      if (!itemReallyExists) throw PathNotFoundException(tr.path, const OSError(), 'Track file not found or couldn\'t be accessed.');
-
-      if (preparedConfig == null || preparedConfig!.item != item) {
-        // -- creating new config
-        preparedConfig = await _itemToPrepareConfigSelectable(pi, item, index, duration, configToUpdate: VideoController.inst.currentVideoConfig);
-      } else {
-        // -- using already prepared config
-      }
-      final config = preparedConfig!;
+      if (!File(tr.path).existsSync()) throw PathNotFoundException(tr.path, const OSError(), 'Track file not found or couldn\'t be accessed.');
+      final videoOptions = initialVideo == null
+          ? isVideo
+              ? VideoSourceOptions(
+                  source: AudioVideoSource.file(item.path),
+                  loop: false,
+                  videoOnly: true,
+                )
+              : null
+          : VideoSourceOptions(
+              source: AudioVideoSource.file(initialVideo.path),
+              loop: VideoController.inst.canLoopVideo(initialVideo, duration?.inMilliseconds ?? tr.durationMS),
+              videoOnly: false,
+            );
       final dur = await setSource(
-        config.source,
-        index: index,
-        item: config.item,
-        videoOptions: config.videoOptions,
-        initialPosition: requestedStartPosition ?? config.initialPosition,
-        audioTrackId: config.audioTrackId,
-        initialPositionFallback: (duration) => _getItemInitialPosition(pi, duration),
+        tr.toAudioSource(currentIndex.value, currentQueue.value.length, duration),
+        item: pi,
+        startPlaying: startPlaying,
+        videoOptions: videoOptions,
         isVideoFile: true,
       );
 
@@ -1266,20 +528,42 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
       return dur;
     }
 
+    if (tr.path.startsWith('/namida_dummy/')) return;
+
     try {
       duration = await setPls();
-    } catch (e, st) {
+    } on Exception catch (e) {
       if (checkInterrupted()) return;
-      // -- a load that failed could leave the player idle, position/duration can still be the previous item's
-      final reallyError = currentState.value != ProcessingState.ready || !(duration != null && currentPositionMS.value > 0);
+      final reallyError = !(duration != null && currentPositionMS.value > 0);
       if (reallyError) {
         printy(e, isError: true);
         // -- playing music from root folders still require `all_file_access`
         // -- this is a fix for not playing some external files reported by some users.
-        final hadPermissionBefore = await PermissionManager.platform.hasManageExternalStoragePermission();
+        final hadPermissionBefore = await Permission.manageExternalStorage.isGranted;
         if (checkInterrupted()) return;
         if (hadPermissionBefore) {
-          _onTrackPlayError(tr, e, st, skipItem);
+          final wasPlayWhenReady = willPlayWhenReady;
+          onPauseRaw().then((_) => setPlayWhenReady(wasPlayWhenReady));
+          cancelPlayErrorSkipTimer();
+          playErrorRemainingSecondsToSkip.value = 7;
+
+          _playErrorSkipTimer = Timer.periodic(
+            const Duration(seconds: 1),
+            (timer) {
+              playErrorRemainingSecondsToSkip.value--;
+              if (playErrorRemainingSecondsToSkip.value <= 0) {
+                NamidaNavigator.inst.closeDialog();
+                if (currentQueue.value.length > 1) skipItem();
+                timer.cancel();
+              }
+            },
+          );
+          NamidaDialogs.inst.showTrackDialog(
+            tr,
+            isFromPlayerQueue: true,
+            errorPlayingTrack: e,
+            source: QueueSource.playerQueue,
+          );
           return;
         } else {
           final hasPermission = await requestManageStoragePermission();
@@ -1287,77 +571,22 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
           if (checkInterrupted()) return;
           try {
             duration = await setPls();
-          } catch (e, st) {
-            if (checkInterrupted()) return;
-            _onTrackPlayError(tr, e, st, skipItem);
-            return;
-          }
+          } catch (_) {}
         }
       }
     }
 
     if (checkInterrupted()) return;
 
-    final replayGainType = settings.player.replayGainType.value;
-    if (replayGainType.isAnyEnabled) {
-      await _applyReplayGainForSelectable(item, replayGainType);
-    }
-
-    if (preparedConfig?.videoOptions == null) VideoController.inst.updateCurrentVideo(tr, returnEarly: false);
+    if (initialVideo == null) VideoController.inst.updateCurrentVideo(tr, returnEarly: false);
 
     // -- to fix a bug where [headset buttons/android next gesture] sometimes don't get detected.
-    if (playWhenReady.value) onPlayRaw(attemptFixVolume: false);
+    if (startPlaying()) onPlayRaw(attemptFixVolume: false);
 
+    startSleepAfterMinCount();
     startCounterToAListen(pi);
-  }
-
-  @override
-  FutureOr<void> ensureReplayGainVolumeUpdated(Playable? item, {VideoStreamsResult? streamsResult}) {
-    final replayGainType = settings.player.replayGainType.value;
-    if (replayGainType.isAnyEnabled) {
-      return item?.execute<FutureOr<void>>(
-        selectable: (finalItem) => _applyReplayGainForSelectable(finalItem, replayGainType),
-        youtubeID: (finalItem) async {
-          final replayGainType = settings.player.replayGainType.value;
-          if (replayGainType.isAnyEnabled) {
-            streamsResult ??= await YoutubeInfoController.video.fetchVideoStreamsCache(finalItem.id);
-            final loudnessDb = streamsResult?.loudnessDBData?.loudnessDb;
-            await _applyReplayGain(loudnessDb == null ? null : -loudnessDb.toDouble(), replayGainType);
-          }
-        },
-      );
-    }
-  }
-
-  FutureOr<void> _applyReplayGainForSelectable(Selectable item, ReplayGainType replayGainType) {
-    return _applyReplayGain(item.track.toTrackExt().gainData?.gainToUse, replayGainType);
-  }
-
-  FutureOr<void> _applyReplayGain(double? gain, ReplayGainType replayGainType) {
-    if (replayGainType.isLoudnessEnhancerEnabled) {
-      return loudnessEnhancerExtended?.setTargetGainTrack(gain ?? 0.0);
-    } else if (replayGainType.isVolumeEnabled) {
-      final vol = gain == null ? null : ReplayGainData.convertGainToVolume(gain: gain);
-      replayGainLinearVolumeMultiplierRx.value = vol ?? ReplayGainData.kDefaultFallbackVolume; // save in memory only
-      // -- the volume was already applied to the player using the previous item multiplier, refresh it.
-      refreshVolumeForReplayGain();
-    }
-    return null;
-  }
-
-  @override
-  Future<PlayerConfig?> getPlayerConfigForItem(Q? item, AVPlayer player) async {
-    // -- a different speed or skipped silence would never stay in sync with the party
-    if (partyGate != null) return getDefaultPlayerConfig(null).copyWith(speed: 1.0, skipSilence: false);
-    final isPerTrackAudioConfigOverriden = settings.player.isPerTrackAudioConfigOverriden.value;
-    if (isPerTrackAudioConfigOverriden) return null;
-
-    final key = item?.key;
-    if (key == null) return null;
-
-    final overrides = await Player.audioConfigs.get(key);
-    if (overrides == null) return null;
-    return overrides.resolve(getDefaultPlayerConfig(item));
+    increaseListenTime(LibraryCategory.localTracks);
+    Lyrics.inst.updateLyrics(tr);
   }
 
   Future<void> onItemPlayYoutubeIDSetQuality({
@@ -1370,78 +599,56 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   }) async {
     _nextSeekSetAudioCache = null;
     _nextSeekSetVideoCache = null;
-    _freePlayerTemporarily();
 
-    final wasAudioOnly = _isAudioOnlyPlayback;
-    if (wasAudioOnly) settings.youtube.isAudioOnlyMode.save(false);
+    final wasPlayWhenReady = willPlayWhenReady;
+    setAudioOnlyPlayback(false);
 
     currentVideoStream.value = stream;
     currentCachedVideo.value = null;
 
-    final liveStreams = mainStreams ?? YoutubeInfoController.current.currentYTStreams.value;
-    final isLiveNow = liveStreams?.info?.isLiveNow == true;
-    if (isLiveNow && liveStreams != null) {
-      // -- a dash live source adapts its quality by itself
-      final liveHlsManifestUrl = liveStreams.hlsManifestUrl;
-      final isPlayingLiveDash = _getPlayableLiveDashUrl(liveStreams) != null;
-      if (!isPlayingLiveDash && liveHlsManifestUrl != null && stream != null) {
-        final hlsUri = await _resolveLiveHlsUri(liveHlsManifestUrl, stream.height);
-        await setSource(
-          AudioVideoSource.file(''),
-          index: currentIndex.value,
-          item: currentItem.value,
-          videoOptions: VideoSourceOptions(source: HlsSource(hlsUri), loop: false, videoOnly: true),
-          keepOldVideoSource: false,
-        );
-      }
-      if (_willPlayWhenReady) onPlayRaw();
-      return;
-    }
+    mainStreams ??= YoutubeInfoController.video.fetchVideoStreamsSync(videoId) ?? YoutubeInfoController.current.currentYTStreams.value;
 
-    if (useCache && cachedFile != null && await cachedFile.exists()) {
+    if (useCache && cachedFile != null && cachedFile.existsSync()) {
       currentCachedVideo.value = videoItem;
       await setVideoSource(source: AudioVideoSource.file(cachedFile.path), isFile: true);
     } else if (stream != null) {
+      if (wasPlayWhenReady) await onPauseRaw();
+      final positionToRestore = currentPositionMS.value.milliseconds;
+
+      final bool expired = mainStreams?.hasExpired() ?? true;
+
       bool checkInterrupted() {
         final curr = currentItem.value;
         return !(curr is YoutubeID && curr.id == videoId);
       }
 
-      await onPauseRaw();
-      isFetchingInfo.value = true;
-
-      mainStreams ??= await YoutubeInfoController.video.fetchVideoStreams(videoId, forceRequest: false) ?? YoutubeInfoController.current.currentYTStreams.value;
-      if (checkInterrupted()) return;
-
-      final bool expired = mainStreams?.hasExpired() ?? true;
-
-      Future<void> setVideoLockCache(VideoStream stream, Duration positionToRestore) async {
+      Future<void> setVideoLockCache(VideoStream stream) async {
         final url = stream.buildUrl();
         if (url == null) throw Exception('null url');
 
         final cachedAudioPath = currentCachedAudio.value?.file.path;
         final curritem = currentItem.value;
 
-        UriSource? activeAudioSource;
+        AudioVideoSource? activeAudioSource;
         if (cachedAudioPath != null) {
           activeAudioSource = AudioVideoSource.file(
             cachedAudioPath,
-            // tag: curritem is YoutubeID
-            //     ? curritem.toMediaItem(
-            //         videoId,
-            //         _ytNotificationVideoInfo,
-            //         _ytNotificationVideoThumbnail,
-            //         currentIndex.value,
-            //         currentQueue.value.length,
-            //         currentItemDuration.value,
-            //       )
-            //     : null,
+            tag: curritem is YoutubeID
+                ? curritem.toMediaItem(
+                    videoId,
+                    _ytNotificationVideoInfo,
+                    _ytNotificationVideoThumbnail,
+                    currentIndex.value,
+                    currentQueue.value.length,
+                    currentItemDuration.value,
+                  )
+                : null,
           );
         } else {
           AudioStream? audioStream = currentAudioStream.value;
           if (audioStream == null) {
             final streamRes = mainStreams?.audioStreams;
-            if (streamRes != null) audioStream = YoutubeController.getPreferredAudioStream(streamRes);
+            if (streamRes != null) audioStream = YoutubeController.inst.getPreferredAudioStream(streamRes);
           }
           if (audioStream != null) {
             final url = audioStream.buildUrl();
@@ -1471,8 +678,8 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
         activeAudioSource != null
             ? await setSource(
                 activeAudioSource,
-                index: currentIndex.value,
                 item: curritem,
+                startPlaying: () => willPlayWhenReady,
                 initialPosition: positionToRestore,
                 videoOptions: videoOptions,
                 keepOldVideoSource: false,
@@ -1480,49 +687,41 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
               )
             : await setVideoSource(
                 source: videoOptions.source,
-              ).then((value) => positionToRestore > Duration.zero ? seek(positionToRestore) : null);
+              ).then((value) async => await seek(positionToRestore));
 
         refreshNotification();
       }
 
-      if (!YoutubeInfoController.video.jsPreparedIfRequired) {
-        await YoutubeInfoController.video.ensureJSPlayerInitialized();
-        if (checkInterrupted()) return;
-      }
-
-      final positionToRestore = currentPositionMS.value.milliseconds;
+      if (!YoutubeInfoController.video.jsPreparedIfRequired) await YoutubeInfoController.video.ensureJSPlayerInitialized();
 
       try {
         if (expired) throw Exception('expired streams');
-        await setVideoLockCache(stream, positionToRestore);
+        await setVideoLockCache(stream);
       } catch (e) {
         // ==== if the url got outdated.
+        isFetchingInfo.value = true;
         final newStreams = await YoutubeInfoController.video.fetchVideoStreams(videoId);
+        isFetchingInfo.value = false;
 
         if (checkInterrupted()) return;
         if (newStreams != null) YoutubeInfoController.current.currentYTStreams.value = newStreams;
-        VideoStream? sameStream = YoutubeController.matchVideoStreamOrSimilar(newStreams?.videoStreams, stream);
+        VideoStream? sameStream = newStreams?.videoStreams.firstWhereEff((e) => e.itag == stream.itag);
         if (sameStream == null && newStreams != null) {
-          sameStream = YoutubeController.getPreferredStreamQuality(newStreams.videoStreams, preferIncludeWebm: false);
+          sameStream = YoutubeController.inst.getPreferredStreamQuality(newStreams.videoStreams, preferIncludeWebm: false);
         }
 
         if (sameStream != null) {
           try {
-            await setVideoLockCache(sameStream, positionToRestore);
+            await setVideoLockCache(sameStream);
           } catch (_) {}
         }
       }
-      if (checkInterrupted()) return;
-      isFetchingInfo.value = false;
-    } else if (wasAudioOnly) {
-      await setAudioOnlyPlayback(false);
-    }
 
-    if (_willPlayWhenReady) onPlayRaw();
+      if (wasPlayWhenReady) onPlayRaw();
+    }
   }
 
-  /// returns whether the new source got set.
-  Future<bool> onItemPlayYoutubeIDSetAudio({
+  Future<void> onItemPlayYoutubeIDSetAudio({
     required VideoStreamsResult? mainStreams,
     required AudioStream? stream,
     required File? cachedFile,
@@ -1531,40 +730,31 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   }) async {
     _nextSeekSetAudioCache = null;
     _nextSeekSetVideoCache = null;
-    _freePlayerTemporarily();
+
+    final wasPlayWhenReady = willPlayWhenReady;
 
     currentAudioStream.value = stream;
+    mainStreams ??= YoutubeInfoController.video.fetchVideoStreamsSync(videoId) ?? YoutubeInfoController.current.currentYTStreams.value;
 
-    final cachedAudio = await stream?.getCachedFile(videoId);
+    final cachedAudio = stream?.getCachedFile(videoId);
 
-    bool didSetSource = false;
-    if (useCache && cachedAudio != null && await cachedAudio.exists()) {
-      final positionToRestore = currentPositionMS.value.milliseconds;
+    if (useCache && cachedAudio != null && cachedAudio.existsSync()) {
       await setSource(
         AudioVideoSource.file(cachedAudio.path),
-        index: currentIndex.value,
         item: currentItem.value,
+        startPlaying: () => willPlayWhenReady,
         keepOldVideoSource: true,
-        initialPosition: positionToRestore,
         cachedAudioPath: cachedAudio.path,
       );
       refreshNotification();
-      didSetSource = true;
     } else if (stream != null) {
-      bool checkInterrupted() {
-        final curr = currentItem.value;
-        return !(curr is YoutubeID && curr.id == videoId);
-      }
+      if (wasPlayWhenReady) await super.onPauseRaw();
 
-      await super.onPauseRaw();
-      isFetchingInfo.value = true;
-
-      mainStreams ??= await YoutubeInfoController.video.fetchVideoStreams(videoId, forceRequest: false) ?? YoutubeInfoController.current.currentYTStreams.value;
-      if (checkInterrupted()) return false;
+      final positionToRestore = currentPositionMS.value.milliseconds;
 
       final bool expired = mainStreams?.hasExpired() ?? true;
 
-      Future<void> setAudioLockCache(AudioStream stream, Duration positionToRestore) async {
+      Future<void> setAudioLockCache(AudioStream stream) async {
         final url = stream.buildUrl();
         if (url == null) throw Exception('null url');
         await setSource(
@@ -1574,46 +764,43 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
             videoId: videoId,
             streamsResult: mainStreams,
           ),
-          index: currentIndex.value,
           initialPosition: positionToRestore,
           item: currentItem.value,
+          startPlaying: () => willPlayWhenReady,
           keepOldVideoSource: true,
         );
         refreshNotification();
       }
 
-      if (!YoutubeInfoController.video.jsPreparedIfRequired) {
-        await YoutubeInfoController.video.ensureJSPlayerInitialized();
-        if (checkInterrupted()) return false;
+      bool checkInterrupted() {
+        final curr = currentItem.value;
+        return !(curr is YoutubeID && curr.id == videoId);
       }
 
-      final positionToRestore = currentPositionMS.value.milliseconds;
+      if (!YoutubeInfoController.video.jsPreparedIfRequired) await YoutubeInfoController.video.ensureJSPlayerInitialized();
 
       try {
         if (expired) throw Exception('expired streams');
-        await setAudioLockCache(stream, positionToRestore);
-        didSetSource = true;
+        await setAudioLockCache(stream);
       } catch (_) {
         // ==== if the url got outdated.
+        isFetchingInfo.value = true;
         final newStreams = await YoutubeInfoController.video.fetchVideoStreams(videoId);
+        isFetchingInfo.value = false;
 
-        if (checkInterrupted()) return false;
+        if (checkInterrupted()) return;
         if (newStreams != null) YoutubeInfoController.current.currentYTStreams.value = newStreams;
-        final sameStream = YoutubeController.matchAudioStreamOrSimilar(newStreams?.audioStreams, stream) ?? YoutubeController.getPreferredAudioStream(newStreams?.audioStreams);
+        final sameStream = newStreams?.audioStreams.firstWhereEff((e) => e.itag == stream.itag) ?? newStreams?.audioStreams.firstNonWebm();
 
         if (sameStream != null) {
           try {
-            await setAudioLockCache(sameStream, positionToRestore);
-            didSetSource = true;
+            await setAudioLockCache(sameStream);
           } catch (_) {}
         }
       }
-      if (checkInterrupted()) return false;
-      isFetchingInfo.value = false;
-    }
 
-    if (_willPlayWhenReady) onPlayRaw();
-    return didSetSource;
+      if (wasPlayWhenReady) onPlayRaw();
+    }
   }
 
   _NextSeekCachedFileData? _nextSeekSetAudioCache;
@@ -1634,96 +821,95 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   }
 
   /// Sets [_nextSeekSetVideoCache] to properly update video source on next seek and calls [_onAudioCacheAddPendingInfo] to add info.
-  Future<void> _onVideoFirstCacheDone(String videoId, File videoCacheFile, VideoStream videoStream, VideoStreamInfo? videoInfo) async {
+  Future<void> _onVideoCacheDone(String videoId, File videoCacheFile) async {
     final curr = currentItem.value;
-    if (curr is YoutubeID && curr.id == videoId) {
-      _nextSeekSetVideoCache = _NextSeekCachedFileData(videoId: videoId, cacheFile: videoCacheFile);
-    }
+    if (curr is! YoutubeID) return;
+    if (curr.id != videoId) return;
 
-    return _onVideoCacheAddPendingInfo(videoId, videoStream, videoInfo);
+    _nextSeekSetVideoCache = _NextSeekCachedFileData(videoId: videoId, cacheFile: videoCacheFile);
+    return _onVideoCacheAddPendingInfo(videoId); // this requires same item being played, cuz it needs its info
   }
 
   /// Adds video info of the recently cached video.
   /// Usually videos are added automatically on restart but this keeps things up-to-date.
-  Future<void> _onVideoCacheAddPendingInfo(String videoId, VideoStream videoStream, VideoStreamInfo? videoInfo) async {
-    final maybeCached = await videoStream.getCachedFile(videoId);
-    if (maybeCached != null) {
-      VideoController.inst.addYTVideoToCacheMap(
-        videoId,
-        NamidaVideo(
-          path: maybeCached.path,
-          ytID: videoId,
-          height: videoStream.height,
-          width: videoStream.width,
-          sizeInBytes: videoStream.sizeInBytes,
-          frameratePrecise: videoStream.fps.toDouble(),
-          creationTimeMS: (videoInfo?.publishedAt.accurateDate ?? videoInfo?.publishDate.accurateDate)?.millisecondsSinceEpoch ?? 0,
-          durationMS: videoStream.duration?.inMilliseconds ?? 0,
-          bitrate: videoStream.bitrate,
-        ),
-      );
+  Future<void> _onVideoCacheAddPendingInfo(String videoId) async {
+    final prevVideoStream = currentVideoStream.value;
+    if (prevVideoStream != null) {
+      final maybeCached = prevVideoStream.getCachedFile(videoId);
+      if (maybeCached != null) {
+        final prevVideoInfo = YoutubeInfoController.current.currentYTStreams.value?.info;
+        VideoController.inst.addYTVideoToCacheMap(
+          videoId,
+          NamidaVideo(
+            path: maybeCached.path,
+            ytID: videoId,
+            height: prevVideoStream.height,
+            width: prevVideoStream.width,
+            sizeInBytes: prevVideoStream.sizeInBytes,
+            frameratePrecise: prevVideoStream.fps.toDouble(),
+            creationTimeMS: (prevVideoInfo?.publishedAt.accurateDate ?? prevVideoInfo?.publishDate.accurateDate)?.millisecondsSinceEpoch ?? 0,
+            durationMS: prevVideoStream.duration?.inMilliseconds ?? 0,
+            bitrate: prevVideoStream.bitrate,
+          ),
+        );
+      }
     }
   }
 
   /// Sets [_nextSeekSetAudioCache] to properly update audio source on next seek and calls [_onVideoCacheAddPendingInfo] to add info.
-  Future<void> _onAudioFirstCacheDone(String videoId, File audioCacheFile, AudioStream audioStream, VideoStreamInfo? videoInfo) async {
+  Future<void> _onAudioCacheDone(String videoId, File audioCacheFile) async {
     final curr = currentItem.value;
-    if (curr is YoutubeID && curr.id == videoId) {
-      _nextSeekSetAudioCache = _NextSeekCachedFileData(videoId: videoId, cacheFile: audioCacheFile);
-    }
-    return _onAudioCacheAddPendingInfo(videoId, audioCacheFile, audioStream, videoInfo);
+    if (curr is! YoutubeID) return;
+    if (curr.id != videoId) return;
+
+    _nextSeekSetAudioCache = _NextSeekCachedFileData(videoId: videoId, cacheFile: audioCacheFile);
+    return _onAudioCacheAddPendingInfo(videoId, audioCacheFile);
   }
 
   /// Adds audio info of the recently cached audio.
   /// Usually audios are obtained when needed but this keeps things up-to-date.
-  Future<void> _onAudioCacheAddPendingInfo(String videoId, File audioCacheFile, AudioStream audioStream, VideoStreamInfo? videoInfo) async {
-    AudioCacheDetails? cachedAudioDetails;
-
+  Future<void> _onAudioCacheAddPendingInfo(String videoId, File audioCacheFile) async {
+    // -- generating waveform if needed & if still playing
     final curr = currentItem.value;
-    if (curr is YoutubeID && curr.id == videoId) {
-      cachedAudioDetails = currentCachedAudio.value;
-      // -- generating waveform if needed & if still playing
-      if (!settings.youtube.youtubeStyleMiniplayer.value) {
-        final dur = audioStream.duration ?? videoInfo?.durSeconds?.seconds;
-        if (dur != null) {
-          WaveformController.inst.generateWaveform(
-            path: audioCacheFile.path,
-            duration: dur,
-            stillPlaying: (path) {
-              final curr = currentItem.value;
-              return curr is YoutubeID && curr.id == videoId;
-            },
-          );
-        }
+    if (curr is YoutubeID && curr.id == videoId && !settings.youtube.youtubeStyleMiniplayer.value) {
+      final dur = currentItemDuration.value;
+      if (dur != null) {
+        WaveformController.inst.generateWaveform(
+          path: audioCacheFile.path,
+          duration: dur,
+          stillPlaying: (path) {
+            final curr = currentItem.value;
+            return curr is YoutubeID && curr.id == videoId;
+          },
+        );
       }
     }
 
-    final prevAudioBitrate = audioStream.bitrate != 0 ? audioStream.bitrate : cachedAudioDetails?.bitrate;
-    final prevAudioLangCode = audioStream.audioTrack?.langCode ?? cachedAudioDetails?.langaugeCode;
-    final prevAudioLangName = audioStream.audioTrack?.displayName ?? cachedAudioDetails?.langaugeName;
+    final prevAudioStream = currentAudioStream.value;
+    final prevAudioBitrate = prevAudioStream?.bitrate ?? currentCachedAudio.value?.bitrate;
+    final prevAudioLangCode = prevAudioStream?.audioTrack?.langCode ?? currentCachedAudio.value?.langaugeCode;
+    final prevAudioLangName = prevAudioStream?.audioTrack?.displayName ?? currentCachedAudio.value?.langaugeName;
+    final prevVideoInfo = YoutubeInfoController.current.currentYTStreams.value;
 
-    // -- Adding recently cached audio to cache map, to be displayed on cards.
-    AudioCacheController.inst.removeFromCacheMap(videoId, audioCacheFile.path); // removing previous same entries
-    AudioCacheController.inst.addToCacheMap(
-      videoId,
-      AudioCacheDetails(
-        youtubeId: videoId,
-        file: audioCacheFile,
-        bitrate: prevAudioBitrate,
-        langaugeCode: prevAudioLangCode,
-        langaugeName: prevAudioLangName,
-      ),
-    );
+    // -- Adding recently cached audio to cache map, for being displayed on cards.
+    audioCacheMap.addNoDuplicatesForce(
+        videoId,
+        AudioCacheDetails(
+          youtubeId: videoId,
+          file: audioCacheFile,
+          bitrate: prevAudioBitrate,
+          langaugeCode: prevAudioLangCode,
+          langaugeName: prevAudioLangName,
+        ));
 
     // -- Writing metadata too
-    // -- x (currently disabled, no need as to avoid issues, and downloading will already write tags)
-    // final meta = await YTUtils.getMetadataInitialMap(videoId, null, null, prevAudioStream, prevVideoInfo, null, null, null, null);
-    // await YTUtils.writeAudioMetadata(
-    //   videoId: videoId,
-    //   audioFile: audioCacheFile,
-    //   thumbnailFile: null,
-    //   tagsMap: meta,
-    // );
+    final meta = await YTUtils.getMetadataInitialMap(videoId, null, null, prevAudioStream, prevVideoInfo, null, null, null, null);
+    await YTUtils.writeAudioMetadata(
+      videoId: videoId,
+      audioFile: audioCacheFile,
+      thumbnailFile: null,
+      tagsMap: meta,
+    );
   }
 
   VideoStreamInfo? _ytNotificationVideoInfo;
@@ -1731,372 +917,12 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
 
   /// Shows error if [marked] failed & saved as pending.
   void _onVideoMarkWatchResultError(YTMarkVideoWatchedResult marked) {
-    if (marked == YTMarkVideoWatchedResult.failedAddedAsPending) {
-      snackyy(message: 'Failed to mark video as watched, will retry later.', top: false, isError: true);
+    if (marked == YTMarkVideoWatchedResult.addedAsPending) {
+      snackyy(message: 'Failed to mark video as watched, saved as pending.', top: false, isError: true);
     }
   }
 
-  void _markWatchedIfStreamsValid(String videoId, VideoStreamsResult? streamsResult) {
-    if (streamsResult != null && (streamsResult.audioStreams.isNotEmpty || streamsResult.mixedStreams.isNotEmpty)) {
-      YoutubeInfoController.history.markVideoWatched(videoId: videoId, streamResult: streamsResult).then(_onVideoMarkWatchResultError);
-    }
-  }
-
-  Future<_YTNetworkSourceResult?> _resolveYTNetworkSources({
-    required YoutubeID item,
-    required VideoStreamsResult? streamsResult,
-    required AudioCacheDetails? cachedAudio,
-    required NamidaVideo? cachedVideo,
-    bool showErrors = true,
-  }) async {
-    final forceRequest = streamsResult == null || streamsResult.hasExpired();
-    if (forceRequest) {
-      streamsResult = await YoutubeInfoController.video.fetchVideoStreams(item.id).catchError((e) {
-        if (showErrors) snackyy(message: 'Error getting streams: $e', top: false, isError: true);
-        return null;
-      });
-    }
-
-    if (streamsResult == null) return null;
-
-    final audiostreams = streamsResult.audioStreams;
-    final videoStreams = streamsResult.videoStreams;
-    final mixedStreams = streamsResult.mixedStreams;
-
-    UriSource? finalAudioSource;
-    VideoSourceOptions? videoSourceOptions;
-    AudioStream? audioStream;
-    VideoStream? videoStream;
-    bool isAudioFromCache = false;
-    AudioVideoSource? finalVideoSource;
-
-    final isLiveNow = streamsResult.info?.isLiveNow == true;
-
-    bool useMixedStream = false;
-    if (!isLiveNow && audiostreams.isEmpty) {
-      if (mixedStreams.isEmpty) {
-        if (showErrors) {
-          final playabilty = streamsResult.playability;
-          final extraReasons = [playabilty.reason, ...?playabilty.messages].whereType<String>();
-          final extraReasonsText = extraReasons.isEmpty ? '' : ' | ${extraReasons.join(' | ')}';
-          snackyy(
-            title: lang.error,
-            message: 'Empty audio streams. playabilty: `${playabilty.status.name}`$extraReasonsText',
-            top: false,
-            isError: true,
-          );
-        }
-        return null;
-      } else {
-        useMixedStream = true;
-      }
-    }
-
-    if (useMixedStream) {
-      UriSource? finalMixedSource;
-      final prefferedMixedStream = YoutubeController.getPreferredStreamQuality(mixedStreams, preferIncludeWebm: false);
-      videoStream = prefferedMixedStream;
-      if (prefferedMixedStream != null) {
-        final mixedUri = prefferedMixedStream.buildUrl();
-        if (mixedUri != null) {
-          finalMixedSource = AudioVideoSource.uri(mixedUri); // -- this is not an hls nor dash
-        }
-      }
-      if (finalMixedSource != null) {
-        finalAudioSource = AudioVideoSource.file('');
-        videoSourceOptions = VideoSourceOptions(source: finalMixedSource, loop: false, videoOnly: true);
-      } else {
-        if (showErrors) snackyy(title: lang.error, message: 'Failed to get mixed source', top: false, isError: true);
-        return null;
-      }
-    } else if (isLiveNow) {
-      UriSource? finalLiveSource;
-      final hlsManifestUrl = streamsResult.hlsManifestUrl;
-      final dashManifestUrl = _getPlayableLiveDashUrl(streamsResult);
-      if (dashManifestUrl != null) {
-        finalLiveSource = DashSource(Uri.parse(dashManifestUrl));
-      } else if (hlsManifestUrl != null) {
-        final preferredStream = YoutubeController.getPreferredStreamQuality(videoStreams, preferIncludeWebm: false);
-        videoStream = preferredStream;
-        final hlsUri = await _resolveLiveHlsUri(hlsManifestUrl, preferredStream?.height);
-        finalLiveSource = HlsSource(hlsUri);
-      }
-      if (finalLiveSource == null) {
-        // -- fallback for clients without manifests
-        final prefferedMixedStream = YoutubeController.getPreferredStreamQuality(mixedStreams, preferIncludeWebm: false);
-        videoStream = prefferedMixedStream;
-        if (prefferedMixedStream != null) {
-          final mixedUri = prefferedMixedStream.buildUrl();
-          if (mixedUri != null) {
-            finalLiveSource = AudioVideoSource.uri(mixedUri); // -- this is not an hls nor dash
-          }
-        }
-      }
-      if (finalLiveSource != null) {
-        finalAudioSource = AudioVideoSource.file('');
-        videoSourceOptions = VideoSourceOptions(source: finalLiveSource, loop: false, videoOnly: true);
-      } else {
-        if (showErrors) snackyy(title: lang.error, message: 'Failed to set hls or dash source for live stream', top: false, isError: true);
-        return null;
-      }
-    } else {
-      isAudioFromCache = cachedAudio != null;
-
-      // -- setting audio
-      final prefferedAudioStream = YoutubeController.getPreferredAudioStream(audiostreams);
-      bool isAudioStreamRequiredBetterThanCachedSet = cachedAudio == null
-          ? true
-          : prefferedAudioStream == null
-          ? false
-          : _allowSwitchingVideoStreamIfCachedPlaying
-          ? prefferedAudioStream.bitrate > (cachedAudio.bitrate ?? 0)
-          : false;
-      if (isAudioStreamRequiredBetterThanCachedSet) {
-        audioStream = prefferedAudioStream;
-        if (prefferedAudioStream != null) {
-          final audioUri = prefferedAudioStream.buildUrl();
-          if (audioUri != null) {
-            finalAudioSource = _buildLockCachingAudioSource(
-              audioUri,
-              stream: prefferedAudioStream,
-              videoId: item.id,
-              streamsResult: streamsResult,
-            );
-          }
-        }
-      }
-
-      // -- setting video
-      if (!_isAudioOnlyPlayback &&
-          videoStreams.isNotEmpty &&
-          ConnectivityController.inst.dataSaverMode.canFetchNetworkVideoStreamShortContent(await YoutubeInfoController.utils.isShortContent(item.id))) {
-        if (cachedVideo != null ? _allowSwitchingVideoStreamIfCachedPlaying : true) {
-          final prefferedVideoStream = YoutubeController.getPreferredStreamQuality(videoStreams, preferIncludeWebm: false);
-          bool isVideoStreamRequiredBetterThanCachedSet = cachedVideo == null
-              ? true
-              : prefferedVideoStream == null
-              ? false
-              : _allowSwitchingVideoStreamIfCachedPlaying
-              ? prefferedVideoStream.width > cachedVideo.width
-              : false;
-          if (isVideoStreamRequiredBetterThanCachedSet) {
-            videoStream = prefferedVideoStream;
-            if (prefferedVideoStream != null) {
-              final videoUri = prefferedVideoStream.buildUrl();
-              if (videoUri != null) {
-                finalVideoSource = _buildLockCachingVideoSource(
-                  videoUri,
-                  stream: prefferedVideoStream,
-                  videoId: item.id,
-                  streamsResult: streamsResult,
-                );
-              }
-            }
-          }
-        }
-      }
-
-      if (finalAudioSource == null && finalVideoSource == null) {
-        // -- a picked stream without source has no usable url, otherwise cache is already best quality
-        if (audioStream != null && showErrors) snackyy(title: lang.error, message: 'Failed to get audio source', top: false, isError: true);
-        return null;
-      }
-
-      finalAudioSource ??= cachedAudio != null ? AudioVideoSource.file(cachedAudio.file.path) : null;
-      finalVideoSource ??= cachedVideo != null && !_isAudioOnlyPlayback ? AudioVideoSource.file(cachedVideo.path) : null;
-
-      if (finalVideoSource != null) {
-        videoSourceOptions = VideoSourceOptions(source: finalVideoSource, loop: false, videoOnly: false);
-      }
-    }
-
-    if (finalAudioSource == null) {
-      if (showErrors) snackyy(title: lang.error, message: 'Failed to get audio source', top: false, isError: true);
-      return null;
-    }
-
-    return _YTNetworkSourceResult(
-      finalAudioSource: finalAudioSource,
-      videoSourceOptions: videoSourceOptions,
-      audioStream: audioStream,
-      videoStream: videoStream,
-      streamsResult: streamsResult,
-      updatedInfo: streamsResult.info,
-      isAudioFromCache: isAudioFromCache,
-    );
-  }
-
-  /// mpv's dash demuxer crashes on youtube live manifests. a client offering both has its hls refused after a few segments.
-  String? _getPlayableLiveDashUrl(VideoStreamsResult streamsResult) {
-    if (currentPlayer is CustomMPVPlayer) return null;
-    return streamsResult.dashManifestUrl;
-  }
-
-  ({String masterUrl, HlsMasterPlaylist master})? _latestLiveHlsMaster;
-
-  /// a local master with one quality, every quality's playlist lists the whole dvr window and players would load them all.
-  Future<Uri> _resolveLiveHlsUri(String masterUrl, int? preferredHeight) async {
-    final latest = _latestLiveHlsMaster;
-    HlsMasterPlaylist? master = latest != null && latest.masterUrl == masterUrl ? latest.master : null;
-    if (master == null) {
-      master = await YoutubeInfoController.video.fetchHlsMasterPlaylist(masterUrl);
-      if (master != null) _latestLiveHlsMaster = (masterUrl: masterUrl, master: master);
-    }
-    final variants = master?.variants;
-    if (master == null || variants == null || variants.isEmpty) return Uri.parse(masterUrl);
-
-    HlsVariant? largestFitting;
-    HlsVariant smallest = variants.first;
-    for (final variant in variants) {
-      if (variant.height < smallest.height) smallest = variant;
-      final fitsPreferred = preferredHeight == null || variant.height <= preferredHeight;
-      if (!fitsPreferred) continue;
-      final current = largestFitting;
-      final isBetter = current == null || variant.height > current.height || (variant.height == current.height && variant.bandwidth > current.bandwidth);
-      if (isBetter) largestFitting = variant;
-    }
-    final picked = largestFitting ?? smallest;
-    final masterText = master.buildSingleVariantMaster(picked);
-    // -- players read it once on open, so the next live item can overwrite it while this one plays
-    final masterFile = File(FileParts.joinPath(Directory.systemTemp.path, 'namida_live_stream.m3u8'));
-    try {
-      await masterFile.writeAsString(masterText);
-    } catch (_) {
-      return Uri.parse(masterUrl);
-    }
-    return Uri.file(masterFile.path);
-  }
-
-  Future<_ItemPrepareConfigYoutubeID<Q, UriSource>?> _itemToPrepareConfigYoutubeID(
-    Q pi,
-    YoutubeID item,
-    int index,
-  ) async {
-    if (item.id.isDummyVideoId) return null;
-
-    VideoStreamsResult? streamsResult = await YoutubeInfoController.video.fetchVideoStreamsCache(item.id);
-
-    Duration? duration = streamsResult?.audioStreams.firstOrNull?.duration;
-    VideoStreamInfo? ytNotificationVideoInfo = streamsResult?.info;
-    File? ytNotificationVideoThumbnail = await item.getThumbnail(temp: false);
-
-    final allCachedVideos = await VideoController.inst.getNVFromIDSorted(item.id);
-    final cachedVideo = await allCachedVideos.firstWhereEffAsync((e) => File(e.path).exists());
-    final cachedAudioRaw = await AudioCacheController.inst.getCachedAudioForId(item.id);
-
-    AudioCacheDetails? cachedAudioDetails;
-    if (cachedAudioRaw != null) {
-      cachedAudioDetails = AudioCacheDetails(
-        youtubeId: item.id,
-        bitrate: cachedAudioRaw.bitrate,
-        langaugeCode: cachedAudioRaw.langaugeCode,
-        langaugeName: cachedAudioRaw.langaugeName,
-        file: cachedAudioRaw.file,
-      );
-    }
-
-    final canPlayAudioOnlyFromCache = _getCanPlayAudioOnlyFromCache();
-
-    bool okaySetFromCache() => cachedAudioDetails != null && (canPlayAudioOnlyFromCache || cachedVideo != null);
-
-    UriSource? finalAudioSource;
-    VideoSourceOptions? videoSourceOptions;
-    AudioStream? audioStream;
-    VideoStream? videoStream;
-    bool isAudioFromCache = false;
-    bool isVideoFile = false;
-    String? cachedAudioPath;
-    Completer<_YTNetworkSourceResult?>? upgradeCompleter;
-
-    bool buildCacheSource() {
-      if (cachedAudioRaw != null && cachedVideo != null && !_isAudioOnlyPlayback) {
-        finalAudioSource = AudioVideoSource.file(cachedAudioRaw.file.path);
-        videoSourceOptions = VideoSourceOptions(source: AudioVideoSource.file(cachedVideo.path), loop: false, videoOnly: false);
-        isAudioFromCache = true;
-        isVideoFile = true;
-        cachedAudioPath = cachedAudioRaw.file.path;
-        return true;
-      } else if (cachedAudioRaw != null && canPlayAudioOnlyFromCache) {
-        finalAudioSource = AudioVideoSource.file(cachedAudioRaw.file.path);
-        isAudioFromCache = true;
-        isVideoFile = true;
-        cachedAudioPath = cachedAudioRaw.file.path;
-        return true;
-      }
-      return false;
-    }
-
-    Duration? initialPosition = await _getItemInitialPosition(pi, duration);
-
-    _ItemPrepareConfigYoutubeID<Q, UriSource>? buildConfig({bool shouldReprepare = false}) => finalAudioSource == null
-        ? null
-        : _ItemPrepareConfigYoutubeID(
-            finalAudioSource!,
-            index: index,
-            initialPosition: initialPosition,
-            audioTrackId: null,
-            videoOptions: videoSourceOptions,
-            audioStream: audioStream,
-            videoStream: videoStream,
-            cachedAudio: cachedAudioDetails,
-            cachedVideo: cachedVideo,
-            allCachedVideos: allCachedVideos,
-            isAudioFromCache: isAudioFromCache,
-            streamsResult: streamsResult,
-            ytNotificationVideoInfo: ytNotificationVideoInfo,
-            ytNotificationVideoThumbnail: ytNotificationVideoThumbnail,
-            resolvedDuration: duration,
-            upgradeCompleter: upgradeCompleter,
-            item: pi,
-            isVideoFile: isVideoFile,
-            cachedAudioPath: cachedAudioPath,
-            shouldReprepare: shouldReprepare,
-          );
-
-    if (ConnectivityController.inst.hasConnection && okaySetFromCache()) {
-      // -- play cache, and also fetch streams in background for potential upgrade
-      buildCacheSource();
-      upgradeCompleter = Completer<_YTNetworkSourceResult?>();
-      _resolveYTNetworkSources(
-        item: item,
-        streamsResult: streamsResult,
-        cachedAudio: cachedAudioDetails,
-        cachedVideo: cachedVideo,
-        showErrors: false, // already playing from cache
-      ).then(upgradeCompleter.complete).catchError((_) => upgradeCompleter!.complete(null));
-      return buildConfig();
-    }
-
-    if (ConnectivityController.inst.hasConnection) {
-      // -- no cache available, wait for network fetch
-      final resolved = await _resolveYTNetworkSources(
-        item: item,
-        streamsResult: streamsResult,
-        cachedAudio: cachedAudioDetails,
-        cachedVideo: cachedVideo,
-        showErrors: true,
-      );
-
-      if (resolved == null) return buildConfig(shouldReprepare: true);
-      finalAudioSource = resolved.finalAudioSource;
-      videoSourceOptions = resolved.videoSourceOptions;
-      audioStream = resolved.audioStream;
-      videoStream = resolved.videoStream;
-      isAudioFromCache = resolved.isAudioFromCache;
-      streamsResult = resolved.streamsResult;
-      if (resolved.updatedInfo != null) ytNotificationVideoInfo = resolved.updatedInfo;
-      duration ??= resolved.streamsResult.audioStreams.firstOrNull?.duration;
-      initialPosition = await _getItemInitialPosition(pi, duration) ?? initialPosition;
-      return buildConfig();
-    }
-
-    // -- no connection. last option is cache
-    if (!buildCacheSource()) return buildConfig(shouldReprepare: true);
-
-    return buildConfig();
-  }
-
-  Future<void> tryAddingMixPlaylist(String videoId) async {
+  Future<void> _tryAddingMixPlaylist(String videoId) async {
     if (!settings.youtube.autoStartRadio.value) return;
 
     if (currentQueue.length == 1) {
@@ -2109,9 +935,7 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
 
       final mixPlaylist = await YoutubeInfoController.playlist.getMixPlaylist(
         videoId: videoId,
-        includeFirstVideo: false,
-        userPersonalized: settings.youtube.personalizedMixPlaylists.value,
-        details: ExecuteDetails.kForceRequest,
+        details: ExecuteDetails.forceRequest(),
       );
 
       if (checkInterrupted()) return;
@@ -2128,22 +952,18 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
     }
   }
 
-  /// Usually we would force it to true, but now we limit it to only if there is no connection.
-  /// So that if audio only is cached, it better wait to fetch and set video, to avoid pausing ~1s after playing.
-  bool _getCanPlayAudioOnlyFromCache() => _isAudioOnlyPlayback || !ConnectivityController.inst.hasConnection;
-
   Future<void> onItemPlayYoutubeID(
     Q pi,
     YoutubeID item,
     int index,
+    bool Function() startPlaying,
     Function skipItem, {
-    required ItemPreparedPlayerInfo<Q>? preparedItemInfo,
-    required Duration? requestedStartPosition,
+    bool? canPlayAudioOnlyFromCache,
   }) async {
+    canPlayAudioOnlyFromCache ??= (_isAudioOnlyPlayback || !ConnectivityController.inst.hasConnection);
+
     WaveformController.inst.resetWaveform();
-    Lyrics.inst.resetLyrics(hide: false);
-    VideoController.inst.currentVideoConfig.resetAll();
-    SponsorBlockController.inst.clearSegmentsIfVideoIsDifferent(item.id);
+    Lyrics.inst.resetLyrics();
 
     currentVideoStream.value = null;
     currentAudioStream.value = null;
@@ -2155,12 +975,30 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
     _nextSeekSetVideoCache = null;
     YoutubeInfoController.current.onVideoPageReset?.call();
 
-    if (item.id.isDummyVideoId) {
-      if (_willPlayWhenReady) skipItem();
+    if (item.id == '' || item.id == 'null') {
+      if (currentQueue.value.length > 1) skipItem();
       return;
     }
 
-    Duration? duration;
+    VideoStreamsResult? streamsResult = YoutubeInfoController.video.fetchVideoStreamsSync(item.id, infoOnly: true);
+
+    void setReplayGainIfRequired() {
+      if (settings.player.replayGain.value && streamsResult != null) {
+        final loudnessDb = streamsResult.loudnessDBData?.loudnessDb;
+        final vol = loudnessDb == null ? null : ReplayGainData.convertGainToVolume(gain: -loudnessDb.toDouble());
+        _userPlayerVolume = vol ?? 0.75; // save in memory only
+      }
+    }
+
+    setReplayGainIfRequired();
+
+    YoutubeInfoController.current.currentYTStreams.value = streamsResult;
+    final hadCachedVideoPageCompleter = Completer<bool>()..complete(YoutubeInfoController.current.updateVideoPageCache(item.id));
+    final hadCachedCommentsCompleter = Completer<bool>()..complete(YoutubeInfoController.current.updateCurrentCommentsCache(item.id));
+
+    Duration? duration = streamsResult?.audioStreams.firstOrNull?.duration;
+    _ytNotificationVideoInfo = streamsResult?.info;
+    _ytNotificationVideoThumbnail = item.getThumbnailSync(temp: false, type: ThumbnailType.video);
 
     bool checkInterrupted({bool refreshNoti = true}) {
       final curr = currentItem.value;
@@ -2169,7 +1007,7 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
           final refresh = _currentItemDuration.value == null && refreshNoti;
           _currentItemDuration.value = duration;
           if (refresh) {
-            refreshNotification(pi, (index, ql, isFavourite) => item.toMediaItem(item.id, _ytNotificationVideoInfo, _ytNotificationVideoThumbnail, index, ql, duration, isFavourite));
+            refreshNotification(pi, (index, ql) => item.toMediaItem(item.id, _ytNotificationVideoInfo, _ytNotificationVideoThumbnail, index, ql, duration));
           }
         }
         return false;
@@ -2178,83 +1016,75 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
       }
     }
 
+    Future<void> fetchFullVideoPage() async {
+      final hadCachedVideoPage = await hadCachedVideoPageCompleter.future;
+      final hadCachedComments = await hadCachedCommentsCompleter.future;
+      if (checkInterrupted(refreshNoti: false)) return;
+      final requestPage = !hadCachedVideoPage;
+      final requestComments = settings.youtube.preferNewComments.value ? true : !hadCachedComments;
+      await YoutubeInfoController.current.updateVideoPage(
+        item.id,
+        requestPage: requestPage,
+        requestComments: requestComments,
+      );
+    }
+
     void onInfoOrThumbObtained({VideoStreamInfo? info, File? thumbnail}) {
       if (checkInterrupted(refreshNoti: false)) return;
       if (info != null) _ytNotificationVideoInfo = info; // we assign cuz later some functions can depend on this
       if (thumbnail != null) _ytNotificationVideoThumbnail = thumbnail;
-      refreshNotification(pi, (index, ql, isFavourite) => item.toMediaItem(item.id, _ytNotificationVideoInfo, _ytNotificationVideoThumbnail, index, ql, duration, isFavourite));
+      refreshNotification(pi, (index, ql) => item.toMediaItem(item.id, _ytNotificationVideoInfo, _ytNotificationVideoThumbnail, index, ql, duration));
     }
 
-    final hadCachedVideoPageCompleter = Completer<bool>()..complete(YoutubeInfoController.current.updateVideoPageCache(item.id));
-    final hadCachedCommentsCompleter = Completer<bool>()..complete(YoutubeInfoController.current.updateCurrentCommentsCache(item.id));
+    // -- we no longer check if any of these 2 is not null, cuz info like index & queue length needs to be updated asap
+    onInfoOrThumbObtained(info: _ytNotificationVideoInfo, thumbnail: _ytNotificationVideoThumbnail);
 
-    Future<void> updateImpInitialStuffFromConfig(_ItemPrepareConfigYoutubeID<Q, UriSource>? config) async {
-      duration = config?.resolvedDuration;
-      _ytNotificationVideoInfo = config?.ytNotificationVideoInfo;
-      _ytNotificationVideoThumbnail = config?.ytNotificationVideoThumbnail;
+    if (_ytNotificationVideoThumbnail == null) {
+      ThumbnailManager.inst.getYoutubeThumbnailAndCache(id: item.id, type: ThumbnailType.video).then((thumbFile) {
+        thumbFile ??= item.getThumbnailSync(temp: true, type: ThumbnailType.video);
+        if (thumbFile != null) onInfoOrThumbObtained(thumbnail: thumbFile);
+      });
+    }
 
-      // -- we no longer check if any of these 2 is not null, cuz info like index & queue length needs to be updated asap
-      onInfoOrThumbObtained(info: _ytNotificationVideoInfo, thumbnail: _ytNotificationVideoThumbnail);
+    bool heyIhandledPlaying = false;
+    Future<void> plsplsplsPlay({required bool wasPlayingFromCache}) async {
+      startPlaying() ? onPlayRaw(attemptFixVolume: false) : onPauseRaw();
+      heyIhandledPlaying = true;
 
-      if (_ytNotificationVideoThumbnail == null) {
-        // -- assign low res thumbnail temporarily until full res is fetched
-        final tempThumb = await item.getThumbnail(temp: true);
-        if (tempThumb != null) onInfoOrThumbObtained(thumbnail: tempThumb);
-
-        ThumbnailManager.inst.getYoutubeThumbnailAndCache(id: item.id, type: ThumbnailType.video).then((thumbFile) async {
-          thumbFile ??= await item.getThumbnail(temp: true);
-          if (thumbFile != null) onInfoOrThumbObtained(thumbnail: thumbFile);
-        });
+      if (!wasPlayingFromCache) {
+        startSleepAfterMinCount();
+        startCounterToAListen(pi);
+        increaseListenTime(LibraryCategory.youtube);
+        Lyrics.inst.updateLyrics(item);
       }
     }
 
-    ItemPrepareConfig<Q, UriSource>? preparedConfig = preparedItemInfo?.config;
-
-    if (preparedConfig is _ItemPrepareConfigYoutubeID<Q, UriSource>?) {
-      updateImpInitialStuffFromConfig(preparedConfig);
+    Completer<bool>? playerStoppingSeikoo; // to prevent accidental stopping if getAvailableStreams was faster than fade effect
+    if (enableCrossFade) {
+      // -- do nothing
+    } else {
+      playerStoppingSeikoo = Completer<bool>();
+      if (isPlaying.value) {
+        // wait for pausing only if playing.
+        pauseAndStop(fadeMS: 100, stillSameItem: () => item == currentItem.value).then((_) {
+          playerStoppingSeikoo?.complete(true);
+        });
+      } else {
+        if (item == currentItem.value) await stop();
+        playerStoppingSeikoo.complete(true);
+      }
     }
-
-    final canPlayAudioOnlyFromCache = _getCanPlayAudioOnlyFromCache();
-
-    if (preparedConfig is! _ItemPrepareConfigYoutubeID<Q, UriSource> ||
-        preparedConfig.item != pi ||
-        preparedConfig.shouldReprepare ||
-        (preparedConfig.streamsResult?.hasExpired() == true)) {
-      isFetchingInfo.value = true;
-      preparedConfig = await _itemToPrepareConfigYoutubeID(pi, item, index);
-      if (checkInterrupted()) return;
-      updateImpInitialStuffFromConfig(preparedConfig);
-    }
-
-    final config = preparedConfig as _ItemPrepareConfigYoutubeID<Q, UriSource>?;
-
-    if (config?.upgradeCompleter == null) isFetchingInfo.value = false;
 
     videoPlayerInfo.value = null;
 
-    YoutubeInfoController.current.currentYTStreams.value = config?.streamsResult;
-    YoutubeInfoController.current.currentCachedQualities.value = config?.allCachedVideos ?? [];
-    currentAudioStream.value = config?.audioStream;
-    currentVideoStream.value = config?.videoStream;
-    currentCachedAudio.value = config?.cachedAudio;
-    currentCachedVideo.value = config?.cachedVideo;
-    _isCurrentAudioFromCache = config?.isAudioFromCache ?? false;
-
-    // -- for displaying proper audio info. can also mark stream as selected but thats not too bad
-    final cachedAudioBitrate = config?.cachedAudio?.bitrate;
-    if (currentAudioStream.value == null && cachedAudioBitrate != null) {
-      currentAudioStream.value = config?.streamsResult?.audioStreams.firstWhereEff((a) => a.bitrate == cachedAudioBitrate);
-    }
-
-    ensureReplayGainVolumeUpdated(item, streamsResult: config?.streamsResult);
-
-    final bool okaySetFromCache = config?.cachedAudio != null && (canPlayAudioOnlyFromCache || config?.cachedVideo != null);
+    ({AudioCacheDetails? audio, NamidaVideo? video, Duration? duration}) playedFromCacheDetails = (audio: null, video: null, duration: null);
+    bool okaySetFromCache() => playedFromCacheDetails.audio != null && (canPlayAudioOnlyFromCache! || playedFromCacheDetails.video != null);
 
     bool generatedWaveform = false;
     void generateWaveform() {
       if (!generatedWaveform && !settings.youtube.youtubeStyleMiniplayer.value) {
-        final audioDetails = config?.cachedAudio;
-        final dur = config?.resolvedDuration;
+        final audioDetails = playedFromCacheDetails.audio;
+        final dur = playedFromCacheDetails.duration;
         if (audioDetails != null && dur != null) {
           generatedWaveform = true;
           WaveformController.inst.generateWaveform(
@@ -2269,173 +1099,304 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
       }
     }
 
-    Lyrics.inst.updateLyrics(pi).ignoreError();
-    Subtitles.inst.onItemChange(pi).ignoreError();
+    /// try playing cache always for faster playback initialization, if the quality should be
+    /// different then it will be set later after fetching.
+    playedFromCacheDetails = await _trySetYTVideoWithoutConnection(
+      item: item,
+      mediaItemFn: () => item.toMediaItem(item.id, _ytNotificationVideoInfo, _ytNotificationVideoThumbnail, index, currentQueue.value.length, duration),
+      checkInterrupted: checkInterrupted,
+      index: index,
+      canPlayAudioOnly: canPlayAudioOnlyFromCache,
+      disableVideo: _isAudioOnlyPlayback,
+      whatToAwait: playerStoppingSeikoo?.future,
+      startPlaying: startPlaying,
+      positionToRestore: null,
+      possibleAudioFiles: audioCacheMap[item.id] ?? [],
+      possibleLocalFiles: Indexer.inst.allTracksMappedByYTID[item.id] ?? [],
+    );
+
+    duration ??= playedFromCacheDetails.duration;
+    if (checkInterrupted()) return; // this also refreshes currentDuration
+
+    if (!ConnectivityController.inst.hasConnection && playedFromCacheDetails.audio == null) {
+      // -- if no connection and couldnt play from cache, we skip
+      if (currentQueue.value.length > 1) skipItem();
+      return;
+    }
+
+    currentCachedAudio.value = playedFromCacheDetails.audio;
+    currentCachedVideo.value = playedFromCacheDetails.video;
+
     generateWaveform();
 
-    Future<void> fetchFullVideoPage() async {
-      final hadCachedVideoPage = await hadCachedVideoPageCompleter.future;
-      final hadCachedComments = await hadCachedCommentsCompleter.future;
-
-      if (checkInterrupted(refreshNoti: false)) return;
-      final requestPage = !hadCachedVideoPage;
-      final requestComments = settings.youtube.preferNewComments.value ? true : !hadCachedComments;
-      await YoutubeInfoController.current.updateVideoPage(
-        item.id,
-        requestPage: requestPage,
-        requestComments: requestComments,
-      );
-    }
-
-    bool heyIhandledPlaying = false;
-    Future<void> plsplsplsPlay({required bool wasPlayingFromCache}) async {
-      playWhenReady.value ? onPlayRaw(attemptFixVolume: false) : onPauseRaw();
-      heyIhandledPlaying = true;
-
-      if (!wasPlayingFromCache) {
-        startCounterToAListen(pi);
-        if (settings.youtube.sponsorBlockSettings.value.enabled) {
-          SponsorBlockController.inst.updateSegments(item.id);
-        }
-      }
+    if (okaySetFromCache()) {
+      await plsplsplsPlay(wasPlayingFromCache: false);
     }
 
     if (checkInterrupted()) return;
 
-    // if (!YoutubeInfoController.video.jsPreparedIfRequired) await YoutubeInfoController.video.ensureJSPlayerInitialized();
-    // if (checkInterrupted()) return;
+    Duration? positionToRestore = heyIhandledPlaying && playedFromCacheDetails.audio != null ? currentPositionMS.value.milliseconds : null;
 
-    try {
-      if (config == null) {
-        throw const _NoPreparedConfigException('Failed to fetch required item info');
-      }
+    Completer<YTMarkVideoWatchedResult>? markedAsWatched;
 
-      duration = await setSource(
-        config.source,
-        item: pi,
-        index: index,
-        initialPosition: requestedStartPosition ?? config.initialPosition,
-        initialPositionFallback: (duration) => _getItemInitialPosition(pi, duration),
-        videoOptions: config.videoOptions,
-        keepOldVideoSource: false,
-        isVideoFile: config.isVideoFile,
-        cachedAudioPath: config.cachedAudioPath,
-      );
-      if (checkInterrupted()) return;
+    // only if was playing
+    if (okaySetFromCache() && (streamsResult != null || !ConnectivityController.inst.hasConnection)) {
+      // -- allow when no connection bcz this function won't try again with no connection,
+      // -- so we force call here and let `markVideoWatched` do the job when there is proper connection.
+      markedAsWatched = Completer<YTMarkVideoWatchedResult>();
+      markedAsWatched.complete(YoutubeInfoController.history.markVideoWatched(videoId: item.id, streamResult: streamsResult));
+    }
 
-      await plsplsplsPlay(wasPlayingFromCache: false);
+    if (ConnectivityController.inst.hasConnection) {
+      try {
+        isFetchingInfo.value = true;
 
-      if (config.upgradeCompleter != null) {
-        final upgrade = await config.upgradeCompleter!.future;
-        isFetchingInfo.value = false;
-        if (checkInterrupted()) return;
-
-        if (upgrade != null) {
-          onInfoOrThumbObtained(info: upgrade.updatedInfo);
-          YoutubeInfoController.current.currentYTStreams.value = upgrade.streamsResult;
-          currentAudioStream.value = upgrade.audioStream;
-          currentVideoStream.value = upgrade.videoStream;
-          _isCurrentAudioFromCache = upgrade.isAudioFromCache;
-          ensureReplayGainVolumeUpdated(item, streamsResult: upgrade.streamsResult);
-
-          // if (!YoutubeInfoController.video.jsPreparedIfRequired) await YoutubeInfoController.video.ensureJSPlayerInitialized();
-          // if (checkInterrupted()) return;
-
-          try {
-            heyIhandledPlaying = false;
-            duration = await setSource(
-              upgrade.finalAudioSource,
-              item: pi,
-              index: index,
-              initialPosition: currentPositionMS.value.milliseconds,
-              initialPositionFallback: (duration) => _getItemInitialPosition(pi, duration),
-              videoOptions: upgrade.videoSourceOptions,
-              keepOldVideoSource: false,
-              isVideoFile: false,
-            );
-            if (checkInterrupted()) return;
-          } catch (e, st) {
-            heyIhandledPlaying = true; // keep cache playback going since upgrade failed
-            logger.error('Error upgrading YT stream, keeping cache playback', e: e, st: st);
-          }
-          _markWatchedIfStreamsValid(item.id, upgrade.streamsResult);
+        bool forceRequest = false;
+        if (streamsResult == null) {
+          forceRequest = true;
         } else {
-          _markWatchedIfStreamsValid(item.id, config.streamsResult);
+          forceRequest = streamsResult.hasExpired();
         }
-        fetchFullVideoPage();
-      } else {
-        _markWatchedIfStreamsValid(item.id, config.streamsResult);
-        if (ConnectivityController.inst.hasConnection) fetchFullVideoPage();
-      }
-    } catch (e, st) {
-      isFetchingInfo.value = false;
-      if (checkInterrupted()) return;
-      if (!okaySetFromCache) {
-        void onPlayError({required bool skipAfterCountdown}) {
-          if (item == currentItem.value) {
-            final hasConnection = ConnectivityController.inst.hasConnection;
-            bool shouldLogError = true;
-            String reasonMsg = '$e';
-            if (e is _NoPreparedConfigException) {
-              if (!hasConnection) {
-                shouldLogError = false;
-                reasonMsg = lang.noNetworkAvailableToFetchData;
-              }
-            }
-            if (skipAfterCountdown) {
-              _pauseAndSkipYTAfterCountdown(reasonMsg);
-            } else {
-              snackyy(
-                title: 'Error playing video',
-                message: 'Reason: $reasonMsg',
-                top: false,
-                isError: true,
-              );
-            }
 
-            if (shouldLogError) {
-              logger.error('Error playing video (hasConnection: $hasConnection)', e: e, st: st);
+        if (forceRequest) {
+          streamsResult = await YoutubeInfoController.video.fetchVideoStreams(item.id).catchError((_) {
+            snackyy(message: 'Error getting streams', top: false, isError: true);
+            return null;
+          });
+          setReplayGainIfRequired();
+          if (streamsResult != null && (streamsResult.audioStreams.isNotEmpty || streamsResult.mixedStreams.isNotEmpty)) {
+            // only when video has actual streams. otherwise its deleted/privated/etc
+            if (markedAsWatched != null) {
+              // -- older request was initiated, wait to see the value.
+              markedAsWatched.future.then(
+                (marked) {
+                  if ((marked == YTMarkVideoWatchedResult.noAccount || marked == YTMarkVideoWatchedResult.userDenied) && streamsResult != null) {
+                    YoutubeInfoController.history.markVideoWatched(videoId: item.id, streamResult: streamsResult).then(_onVideoMarkWatchResultError);
+                  }
+                },
+              );
+            } else {
+              // -- no old requests, force mark
+              YoutubeInfoController.history.markVideoWatched(videoId: item.id, streamResult: streamsResult).then(_onVideoMarkWatchResultError);
             }
           }
+          duration ??= streamsResult?.audioStreams.firstOrNull?.duration;
+          onInfoOrThumbObtained(info: streamsResult?.info);
+          if (checkInterrupted(refreshNoti: false)) return; // -- onInfoOrThumbObtained refreshes notification.
+          YoutubeInfoController.current.currentYTStreams.value = streamsResult;
+        } else {
+          YoutubeInfoController.current.currentYTStreams.value = streamsResult;
         }
 
-        final playedFromCacheDetails = await _trySetYTVideoWithoutConnection(
-          item: item,
-          checkInterrupted: checkInterrupted,
-          index: index,
-          canPlayAudioOnly: true, // we are desperate here
-          disableVideo: _isAudioOnlyPlayback,
-          whatToAwait: null,
-          // whatToAwait: playerStoppingSeikoo?.future,
-          positionToRestore: requestedStartPosition ?? config?.initialPosition,
-          initialPositionFallback: (duration) => _getItemInitialPosition(pi, duration),
-        );
-        _isCurrentAudioFromCache = playedFromCacheDetails.audio != null;
-        duration ??= playedFromCacheDetails.duration;
-        if (checkInterrupted()) return; // this also refreshes currentDuration
-        currentCachedAudio.value = playedFromCacheDetails.audio;
-        currentCachedVideo.value = playedFromCacheDetails.video;
-        generateWaveform();
-        if (playedFromCacheDetails.audio == null) {
-          onPlayError(skipAfterCountdown: _willPlayWhenReady);
+        if (checkInterrupted()) return;
+        isFetchingInfo.value = false;
+
+        fetchFullVideoPage();
+
+        if (streamsResult == null) {
+          if (!okaySetFromCache()) snackyy(title: lang.ERROR, message: 'Failed to fetch streams', top: false, isError: true);
           return;
         }
-        if (ConnectivityController.inst.hasConnection) fetchFullVideoPage();
+
+        final audiostreams = streamsResult.audioStreams;
+        final videoStreams = streamsResult.videoStreams;
+        final mixedStreams = streamsResult.mixedStreams;
+
+        bool useMixedStream = false;
+
+        if (audiostreams.isEmpty) {
+          if (mixedStreams.isEmpty) {
+            // -- live videos has only mixedStreams
+            if (!okaySetFromCache()) {
+              final playabilty = streamsResult.playability;
+              final extraReasons = [playabilty.reason, ...?playabilty.messages].whereType<String>();
+              final extraReasonsText = extraReasons.isEmpty ? '' : ' | ${extraReasons.join(' | ')}';
+              snackyy(title: lang.ERROR, message: 'Empty audio streams. playabilty: `${playabilty.status.name}`$extraReasonsText', top: false, isError: true);
+              if (willPlayWhenReady) skipItem();
+            }
+            return;
+          } else {
+            useMixedStream = true;
+          }
+        }
+
+        // -----------------------
+        AudioVideoSource? finalAudioSource;
+        VideoSourceOptions? videoSourceOptions;
+
+        if (useMixedStream) {
+          AudioVideoSource? finalMixedSource;
+          final prefferedMixedStream = YoutubeController.inst.getPreferredStreamQuality(mixedStreams, preferIncludeWebm: false);
+
+          currentVideoStream.value = prefferedMixedStream;
+          if (prefferedMixedStream != null) {
+            final mixedUri = prefferedMixedStream.buildUrl();
+            if (mixedUri != null) {
+              finalMixedSource = HlsSource(mixedUri);
+              finalAudioSource = AudioVideoSource.file('');
+            }
+          }
+          if (finalMixedSource != null) {
+            videoSourceOptions = VideoSourceOptions(
+              source: finalMixedSource,
+              loop: false,
+              videoOnly: true,
+            );
+          } else {
+            if (!okaySetFromCache()) snackyy(title: lang.ERROR, message: 'Failed to get mixed source', top: false, isError: true);
+            return;
+          }
+        } else {
+          AudioVideoSource? finalVideoSource;
+
+          final cachedAudioSet = playedFromCacheDetails.audio;
+          final cachedVideoSet = playedFromCacheDetails.video;
+
+          _isCurrentAudioFromCache = cachedAudioSet != null;
+
+          final prefferedAudioStream = YoutubeController.inst.getPreferredAudioStream(audiostreams);
+          bool isAudioStreamRequiredBetterThanCachedSet = cachedAudioSet == null
+              ? true
+              : prefferedAudioStream == null
+                  ? false
+                  : _allowSwitchingVideoStreamIfCachedPlaying
+                      ? prefferedAudioStream.bitrate > prefferedAudioStream.bitrate
+                      : false;
+          if (isAudioStreamRequiredBetterThanCachedSet) {
+            currentAudioStream.value = prefferedAudioStream;
+            if (prefferedAudioStream != null) {
+              final audioUri = prefferedAudioStream.buildUrl();
+              if (audioUri != null) {
+                finalAudioSource = _buildLockCachingAudioSource(
+                  audioUri,
+                  stream: prefferedAudioStream,
+                  videoId: item.id,
+                  streamsResult: streamsResult,
+                );
+              }
+            }
+          }
+
+          if (!_isAudioOnlyPlayback && videoStreams.isNotEmpty) {
+            if (cachedVideoSet != null ? _allowSwitchingVideoStreamIfCachedPlaying : true) {
+              final prefferedVideoStream = YoutubeController.inst.getPreferredStreamQuality(videoStreams, preferIncludeWebm: false);
+              bool isVideoStreamRequiredBetterThanCachedSet = cachedVideoSet == null
+                  ? true
+                  : prefferedVideoStream == null
+                      ? false
+                      : _allowSwitchingVideoStreamIfCachedPlaying
+                          ? prefferedVideoStream.width > cachedVideoSet.width
+                          : false;
+
+              if (isVideoStreamRequiredBetterThanCachedSet) {
+                currentVideoStream.value = prefferedVideoStream;
+                if (prefferedVideoStream != null) {
+                  final videoUri = prefferedVideoStream.buildUrl();
+                  if (videoUri != null) {
+                    finalVideoSource = _buildLockCachingVideoSource(
+                      videoUri,
+                      stream: prefferedVideoStream,
+                      videoId: item.id,
+                      streamsResult: streamsResult,
+                    );
+                  }
+                }
+              }
+            }
+
+            if (finalAudioSource == null && finalVideoSource == null) {
+              if (!okaySetFromCache()) snackyy(title: lang.ERROR, message: 'Failed to get audio/video source', top: false, isError: true);
+              return;
+            }
+
+            if (finalAudioSource != null || finalVideoSource != null) {
+              heyIhandledPlaying = false;
+
+              finalAudioSource ??= cachedAudioSet != null ? AudioVideoSource.file(cachedAudioSet.file.path) : null;
+              finalVideoSource ??= cachedVideoSet != null && !_isAudioOnlyPlayback ? AudioVideoSource.file(cachedVideoSet.path) : null;
+
+              if (finalVideoSource != null) {
+                videoSourceOptions = VideoSourceOptions(
+                  source: finalVideoSource,
+                  loop: false,
+                  videoOnly: false,
+                );
+              }
+            }
+          }
+
+          if (finalAudioSource == null) {
+            if (!okaySetFromCache()) snackyy(title: lang.ERROR, message: 'Failed to get audio source', top: false, isError: true);
+            return;
+          }
+
+          await playerStoppingSeikoo?.future;
+          if (checkInterrupted()) return;
+          if (!YoutubeInfoController.video.jsPreparedIfRequired) await YoutubeInfoController.video.ensureJSPlayerInitialized();
+          if (checkInterrupted()) return;
+
+          duration = await setSource(
+            finalAudioSource,
+            item: pi,
+            initialPosition: positionToRestore,
+            startPlaying: startPlaying,
+            videoOptions: videoSourceOptions,
+            keepOldVideoSource: false,
+            isVideoFile: false,
+          );
+          if (checkInterrupted()) return;
+        }
+        // -----------------------
+      } catch (e) {
+        if (checkInterrupted()) return;
+        if (!okaySetFromCache()) {
+          void showSnackError(String nextAction) {
+            if (item == currentItem.value) {
+              snackyy(title: lang.ERROR, message: 'Error playing video, $nextAction: $e', top: false, isError: true);
+            }
+          }
+
+          showSnackError('trying again');
+
+          printy(e, isError: true);
+          playedFromCacheDetails = await _trySetYTVideoWithoutConnection(
+            item: item,
+            mediaItemFn: () => item.toMediaItem(item.id, _ytNotificationVideoInfo, _ytNotificationVideoThumbnail, index, currentQueue.value.length, duration),
+            checkInterrupted: checkInterrupted,
+            index: index,
+            canPlayAudioOnly: canPlayAudioOnlyFromCache,
+            disableVideo: _isAudioOnlyPlayback,
+            whatToAwait: playerStoppingSeikoo?.future,
+            startPlaying: startPlaying,
+            positionToRestore: positionToRestore,
+            possibleAudioFiles: audioCacheMap[item.id] ?? [],
+            possibleLocalFiles: Indexer.inst.allTracksMappedByYTID[item.id] ?? [],
+          );
+          _isCurrentAudioFromCache = playedFromCacheDetails.audio != null;
+          duration ??= playedFromCacheDetails.duration;
+          if (checkInterrupted()) return; // this also refreshes currentDuration
+          generateWaveform();
+          if (!okaySetFromCache()) {
+            showSnackError('skipping');
+            skipItem();
+          }
+        }
       }
     }
 
     if (checkInterrupted()) return;
+
     if (!heyIhandledPlaying) {
-      // -- possible after: cache-retry success, or upgrade setSource success
-      await plsplsplsPlay(wasPlayingFromCache: config?.upgradeCompleter != null);
+      final didplayfromcache = okaySetFromCache();
+      await plsplsplsPlay(wasPlayingFromCache: didplayfromcache);
     }
   }
 
-  Future<void> recheckCachedVideos(String videoId) async {
+  void recheckCachedVideos(String videoId) {
     final current = currentItem.value;
     if (current is! YoutubeID || current.id != videoId) return;
 
-    final allCachedVideos = await VideoController.inst.getNVFromIDSorted(videoId);
+    final allCachedVideos = VideoController.inst.getNVFromIDSorted(videoId);
     YoutubeInfoController.current.currentCachedQualities.value = allCachedVideos;
 
     final currCachedV = currentCachedVideo.value;
@@ -2449,22 +1410,45 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   /// Returns Audio File and Video File.
   Future<({AudioCacheDetails? audio, NamidaVideo? video, Duration? duration})> _trySetYTVideoWithoutConnection({
     required YoutubeID item,
+    required MediaItem Function() mediaItemFn,
     required bool Function() checkInterrupted,
     required int index,
     required bool canPlayAudioOnly,
     required bool disableVideo,
     required Future<void>? whatToAwait,
+    required bool Function() startPlaying,
     required Duration? positionToRestore,
-    required FutureOr<Duration?> Function(Duration duration) initialPositionFallback,
+    required List<AudioCacheDetails> possibleAudioFiles,
+    required List<Track> possibleLocalFiles,
   }) async {
     // ------ Getting Video ------
-    final allCachedVideos = await VideoController.inst.getNVFromIDSorted(item.id);
+    final allCachedVideos = VideoController.inst.getNVFromIDSorted(item.id);
     YoutubeInfoController.current.currentCachedQualities.value = allCachedVideos;
 
-    final cachedVideo = await allCachedVideos.firstWhereEffAsync((e) => File(e.path).exists());
+    final cachedVideo = allCachedVideos.firstWhereEff((e) => File(e.path).existsSync());
 
     // ------ Getting Audio ------
-    final cachedAudio = await AudioCacheController.inst.getCachedAudioForId(item.id);
+    final audioFiles = possibleAudioFiles.isNotEmpty
+        ? possibleAudioFiles
+        : await _getCachedAudiosForID.thready({
+            "dirPath": AppDirs.AUDIOS_CACHE,
+            "id": item.id,
+          });
+    final finalAudioFiles = audioFiles..sortByReverseAlt((e) => e.bitrate ?? 0, (e) => e.file.fileSizeSync() ?? 0);
+    AudioCacheDetails? cachedAudio = finalAudioFiles.firstWhereEff((e) => e.file.existsSync());
+
+    if (cachedAudio == null) {
+      final localTrack = possibleLocalFiles.firstWhereEff((e) => File(e.path).existsSync());
+      if (localTrack != null) {
+        cachedAudio = AudioCacheDetails(
+          youtubeId: item.id,
+          bitrate: localTrack.bitrate,
+          langaugeCode: null,
+          langaugeName: null,
+          file: File(localTrack.path),
+        );
+      }
+    }
 
     const nullResult = (audio: null, video: null, duration: null);
 
@@ -2475,11 +1459,10 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
       try {
         if (checkInterrupted()) return nullResult;
         final dur = await setSource(
-          AudioVideoSource.file(cachedAudio.file.path),
+          AudioVideoSource.file(cachedAudio.file.path, tag: mediaItemFn()),
           item: item as Q?,
-          index: index,
+          startPlaying: startPlaying,
           initialPosition: positionToRestore,
-          initialPositionFallback: initialPositionFallback,
           videoOptions: VideoSourceOptions(
             source: AudioVideoSource.file(cachedVideo.path),
             loop: false,
@@ -2507,11 +1490,10 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
       await whatToAwait;
       if (checkInterrupted()) return nullResult;
       final dur = await setSource(
-        AudioVideoSource.file(cachedAudio.file.path),
+        AudioVideoSource.file(cachedAudio.file.path, tag: mediaItemFn()),
         item: item as Q?,
-        index: index,
+        startPlaying: startPlaying,
         initialPosition: positionToRestore,
-        initialPositionFallback: initialPositionFallback,
         cachedAudioPath: cachedAudio.file.path,
       );
       final audioDetails = AudioCacheDetails(
@@ -2528,21 +1510,71 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
     return nullResult;
   }
 
-  @override
-  bool _isItemFavourite(Q item) {
-    final isFavourite = item.execute(selectable: (finalItem) => finalItem.track.isFavourite, youtubeID: _isYoutubeIDFavouriteOrLiked);
-    return isFavourite ?? false;
+  /// TODO: improve using PortsProvider
+  static List<AudioCacheDetails> _getCachedAudiosForID(Map map) {
+    final dirPath = map["dirPath"] as String;
+    final id = map["id"] as String;
+
+    final newFiles = <AudioCacheDetails>[];
+
+    final allFiles = Directory(dirPath).listSyncSafe();
+    final allLength = allFiles.length;
+    for (int i = 0; i < allLength; i++) {
+      final fe = allFiles[i];
+      final filename = fe.path.getFilename;
+      final goodID = filename.startsWith(id);
+      final isGood = fe is File && goodID && !filename.endsWith('.part') && !filename.endsWith('.mime');
+
+      if (isGood) {
+        try {
+          final details = _parseAudioCacheDetailsFromFile(fe);
+          newFiles.add(details);
+          break; // since its not likely to find other audios
+        } catch (_) {}
+      }
+    }
+    return newFiles;
+  }
+
+  static Map<String, List<AudioCacheDetails>> _getAllAudiosInCache(String dirPath) {
+    final newFiles = <String, List<AudioCacheDetails>>{};
+
+    final files = Directory(dirPath).listSyncSafe();
+    final filesL = files.length;
+    for (int i = 0; i < filesL; i++) {
+      var fe = files[i];
+      final filename = fe.path.getFilename;
+      final isGood = fe is File && !filename.endsWith('.part') && !filename.endsWith('.mime');
+
+      if (isGood) {
+        try {
+          final details = _parseAudioCacheDetailsFromFile(fe);
+          newFiles.addForce(details.youtubeId, details);
+        } catch (_) {}
+      }
+    }
+    return newFiles;
+  }
+
+  static AudioCacheDetails _parseAudioCacheDetailsFromFile(File file) {
+    final filenamewe = file.path.getFilenameWOExt;
+    final id = filenamewe.substring(0, 11); // 'Wd_gr91dgDa_23393.m4a' -> 'Wd_gr91dgDa'
+    final languagesAndBitrate = filenamewe.substring(12, filenamewe.length - 1).split('_');
+    final languageCode = languagesAndBitrate.length >= 2 ? languagesAndBitrate[0] : null;
+    final languageName = languagesAndBitrate.length >= 3 ? languagesAndBitrate[1] : null;
+    final bitrateText = filenamewe.splitLast('_');
+    return AudioCacheDetails(
+      file: file,
+      bitrate: int.tryParse(bitrateText),
+      langaugeCode: languageCode,
+      langaugeName: languageName,
+      youtubeId: id,
+    );
   }
 
   @override
-  void onFavouriteRatingRequested(Q item, bool favourite) {
-    final isFavourite = _isItemFavourite(item);
-    if (isFavourite != favourite) toggleItemFavourite(item);
-  }
-
-  @override
-  void toggleItemFavourite(Q item) {
-    item.execute(
+  void onNotificationFavouriteButtonPressed(Q item) {
+    item._execute(
       selectable: (finalItem) {
         final newStat = PlaylistController.inst.favouriteButtonOnPressed(finalItem.track, refreshNotification: false);
         _notificationUpdateItemSelectable(
@@ -2553,209 +1585,113 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
         );
       },
       youtubeID: (finalItem) {
-        if (YtVideoLikeManager.preferLikeOverFavourite) {
-          YtVideoLikeManager.current.toggleLikeWithoutConfirmation(finalItem.id);
-          return;
-        }
-        YoutubePlaylistController.inst.favouriteButtonOnPressed(finalItem.id, refreshNotification: false);
-        _refreshNotificationFavouriteStatus();
+        final newStat = YoutubePlaylistController.inst.favouriteButtonOnPressed(finalItem.id, refreshNotification: false);
+        _notificationUpdateItemYoutubeID(
+          item: finalItem,
+          itemIndex: currentIndex.value,
+          isItemFavourite: newStat,
+          youtubeIdMediaItem: null,
+        );
       },
     );
   }
 
   @override
-  void onRepeatModeChange(PlayerRepeatMode repeatMode) {
-    userSetRepeatMode(repeatMode);
-  }
-
-  void _onRepeatModeChanged() {
-    resetGaplessPlaybackData();
-    refreshPlaybackStateModes();
-    _refreshNotificationButtonsIfShown(NotificationButton.repeatMode);
-    final repeatMode = displayRepeatMode;
-    SMTCController.instance?.updateRepeatMode(repeatMode);
-    HomeWidgetController.instance?.updateRepeatMode(repeatMode, numberOfRepeats.value);
+  void onPlayingStateChange(bool isPlaying) {
+    CurrentColor.inst.switchColorPalettes(isPlaying);
+    WakelockController.inst.updatePlayPauseStatus(isPlaying);
+    if (isPlaying) {
+      _resourcesDisposeTimer?.cancel();
+      _resourcesDisposeTimer = null;
+    } else {
+      _resourcesDisposeTimer ??= Timer(const Duration(minutes: 5), () {
+        if (!this.isPlaying.value) stop();
+      });
+    }
   }
 
   @override
-  void onShuffleModeChange(bool shuffled) {
-    settings.player.shuffleQueue.save(shuffled);
+  void onRepeatForNtimesFinish() {
+    settings.player.save(repeatMode: RepeatMode.none);
   }
 
-  var _totalListenTimeWriteLock = Future<void>.value();
-
   @override
-  void onTotalListenTimeIncrease(Map<String, int> totalTimeInSeconds, String key) {
+  void onTotalListenTimeIncrease(Map<String, int> totalTimeInSeconds, String key) async {
     final newSeconds = totalTimeInSeconds[key] ?? 0;
-    ListenTimeController.inst.onSecond(key);
 
     // saves the file each 20 seconds.
     if (newSeconds % 20 == 0) {
-      _totalListenTimeWriteLock = _totalListenTimeWriteLock.then((_) => _writeTotalListenTime(totalTimeInSeconds)).ignoreError();
-      ListenTimeController.inst.flush();
+      final ci = currentItem.value;
+      if (ci is Selectable) {
+        _updateTrackLastPosition(ci.track, currentPositionMS.value);
+        await File(AppPaths.TOTAL_LISTEN_TIME).writeAsJson(totalTimeInSeconds);
+      }
     }
-  }
-
-  /// keeps the bigger total of each key between ours and [file]'s (ex: a backup), then raises them to the daily sums.
-  Future<void> importTotalListenTimeFile(File file) async {
-    final incoming = await _readTotalListenTime(file);
-    if (incoming == null) return;
-    final totals = totalListenedTimeInSec.value;
-    for (final e in incoming.entries) {
-      final key = e.key;
-      final seconds = e.value;
-      if (seconds > (totals[key] ?? 0)) totals[key] = seconds;
-    }
-    await _healTotalListenTimeFromDaily(totals);
-    totalListenedTimeInSec.refresh();
-    _totalListenTimeWriteLock = _totalListenTimeWriteLock.then((_) => _writeTotalListenTime(totals)).ignoreError();
-    await _totalListenTimeWriteLock;
-  }
-
-  Future<void> _writeTotalListenTime(Map<String, int> totalTimeInSeconds) async {
-    if (!_canWriteTotalListenTime) return;
-    final path = AppPaths.TOTAL_LISTEN_TIME;
-    await File(path).writeAsJsonAtomic(totalTimeInSeconds, flush: true);
   }
 
   @override
-  Future<void> onItemLastPositionReport(Q? currentItem, int currentPositionMs) async {
-    final itemEndMS = getCurrentItemEndMS();
-    await currentItem?.execute(
-      selectable: (finalItem) => _updateTrackLastPosition(finalItem.track, currentPositionMs, itemEndMS),
-      youtubeID: (finalItem) => _updateYoutubeIDLastPosition(finalItem, currentPositionMs, itemEndMS),
+  void onItemLastPositionReport(Q? currentItem, int currentPositionMs) async {
+    await currentItem?._execute(
+      selectable: (finalItem) async {
+        await _updateTrackLastPosition(finalItem.track, currentPositionMS.value);
+      },
+      youtubeID: (finalItem) async {},
     );
   }
-
-  @override
-  void onSleepTimerEnd() => EggHunt.collect(NamidaEgg.goodnight);
 
   @override
   void onPlaybackEventStream(PlaybackEvent event) {
     final item = currentItem.value;
-    item?.execute(
+    item?._execute(
       selectable: (finalItem) async {
         final isFav = finalItem.track.isFavourite;
-        playbackState.add(_transformEvent(event, finalItem, isFav, currentIndex.value));
+        playbackState.add(transformEvent(event, isFav, currentIndex.value));
       },
       youtubeID: (finalItem) async {
-        final isFav = _isYoutubeIDFavouriteOrLiked(finalItem);
-        playbackState.add(_transformEvent(event, finalItem, isFav, currentIndex.value));
+        playbackState.add(transformEvent(event, false, currentIndex.value));
       },
     );
   }
 
   @override
-  Future<void> onPlaybackCompleted() {
+  void onPlaybackCompleted() {
     VideoController.inst.videoControlsKey.currentState?.showControlsBriefly();
     VideoController.inst.videoControlsKeyFullScreen.currentState?.showControlsBriefly();
-    partyGate?.onLocalItemCompleted();
-    return super.onPlaybackCompleted();
   }
-
-  static bool supportsSkipSilence(Playable? item) => item is! YoutubeID;
 
   @override
   Future<void> setSkipSilenceEnabled(bool enabled) async {
-    if (enabled && !supportsSkipSilence(currentItem.value)) return; // -- disabling always goes through
-    await super.setSkipSilenceEnabled(enabled);
+    if (defaultPlayerConfig.skipSilence) await super.setSkipSilenceEnabled(enabled);
   }
 
   @override
-  PlayerConfig getDefaultPlayerConfig(Q? item) => PlayerConfig(
-    skipSilence: settings.player.skipSilenceEnabled.value && supportsSkipSilence(item),
-    loudnessEnhancerEnabled: settings.equalizer.loudnessEnhancerEnabled.value,
-    loudnessEnhancer: settings.equalizer.loudnessEnhancer.value,
-    equalizerEnabled: settings.equalizer.equalizerEnabled.value,
-    equalizer: settings.equalizer.equalizer.value,
-    preset: settings.equalizer.preset.value,
-    speed: settings.player.speed.value,
-    volume: settings.player.volume.value,
-    pitch: settings.player.pitch.value,
-  );
+  PlayerConfig get defaultPlayerConfig => PlayerConfig(
+        skipSilence: settings.player.skipSilenceEnabled.value && currentItem.value is! YoutubeID,
+        speed: settings.player.speed.value,
+        volume: _userPlayerVolume,
+        pitch: settings.player.pitch.value,
+      );
 
-  PlayerConfig getDefaultPlayerConfigR(Q? item) => PlayerConfig(
-    skipSilence: settings.player.skipSilenceEnabled.valueR && supportsSkipSilence(item),
-    loudnessEnhancerEnabled: settings.equalizer.loudnessEnhancerEnabled.valueR,
-    loudnessEnhancer: settings.equalizer.loudnessEnhancer.valueR,
-    equalizerEnabled: settings.equalizer.equalizerEnabled.valueR,
-    equalizer: settings.equalizer.equalizer.valueR,
-    preset: settings.equalizer.preset.valueR,
-    speed: settings.player.speed.valueR,
-    volume: settings.player.volume.valueR,
-    pitch: settings.player.pitch.valueR,
-  );
+  double get _userPlayerVolume => settings.player.volume.value;
+  set _userPlayerVolume(double val) => settings.player.volume.value = val;
 
   @override
-  double get replayGainLinearVolumeMultiplierValue => replayGainLinearVolumeMultiplierRx.value;
-
-  final replayGainLinearVolumeMultiplierRx = 1.0.obs;
-
-  @override
-  bool get enableCrossFade {
-    final partyCrossfadeMS = _partyGate?.crossfadeMS ?? 0;
-    final isEnabled = settings.player.enableCrossFade.value || partyCrossfadeMS > 0;
-    return isEnabled && !AudioOutputController.inst.isForcedOff(AudioOutputForcedOff.crossfade);
-  }
-
-  @override
-  bool get defaultGaplessEnabled {
-    final gate = _partyGate;
-    if (gate != null && gate.crossfadeMS > 0) return false;
-    return settings.player.enableGaplessPlayback.value;
-  }
+  bool get enableCrossFade => settings.player.enableCrossFade.value && currentItem.value is! YoutubeID;
 
   @override
   int get defaultCrossFadeMilliseconds => settings.player.crossFadeDurationMS.value;
 
   @override
-  int get defaultCrossFadeTriggerStartOffsetSeconds {
-    final gate = _partyGate;
-    if (gate != null) return gate.crossfadeMS ~/ 1000;
-    return settings.player.crossFadeAutoTriggerSeconds.value;
-  }
-
-  /// ignores the party's crossfade, it's what a host shares.
-  int getOwnCrossfadeMS() {
-    final player = settings.player;
-    final isEnabled = player.enableCrossFade.value && !player.enableGaplessPlayback.value && !AudioOutputController.inst.isForcedOff(AudioOutputForcedOff.crossfade);
-    if (!isEnabled) return 0;
-    return player.crossFadeAutoTriggerSeconds.value * 1000;
-  }
-
-  late final _beatMatchedTransition = BeatMatchedCrossfadeTransition<Q>(
-    timingOf: RhythmController.inst.timingOf,
-    gridOf: RhythmController.inst.gridOf,
-  );
-  late final _flowShuffler = RhythmController.inst.createFlowShuffler<Q>();
-  late final _defaultTransition = DefaultCrossfadeTransition<Q>();
-  late final _smartTransition = SmartCrossfadeTransition<Q>(timingOf: RhythmController.inst.timingOf);
+  int get defaultCrossFadeTriggerStartOffsetSeconds => settings.player.crossFadeAutoTriggerSeconds.value;
 
   @override
-  QueueShuffler<Q> get queueShuffler => RhythmController.inst.isBeatMatching ? _flowShuffler : super.queueShuffler;
-
-  void refreshCrossfadeTransition() {
-    // -- moved starts and changed tempos would never stay in sync with the party
-    final mode = _partyGate == null ? settings.player.crossfadeMode.value : CrossfadeMode.standard;
-    final transition = switch (mode) {
-      CrossfadeMode.standard => _defaultTransition,
-      CrossfadeMode.smart => _smartTransition,
-      CrossfadeMode.beatMatched => _beatMatchedTransition,
-    };
-    setCrossfadeTransition(transition);
-    if (mode != CrossfadeMode.standard) RhythmController.inst.ensureLoaded();
-  }
-
-  bool get displayFavouriteButtonAsLikeInNotification => currentItem.value is YoutubeID && YtVideoLikeManager.preferLikeOverFavourite;
-
-  @override
-  bool get publishQueueToMediaBrowser => settings.mediaBrowserQueue.value;
+  bool get displayFavouriteButtonInNotification => settings.displayFavouriteButtonInNotification.value;
 
   @override
   bool get defaultShouldStartPlayingOnNextPrev => settings.player.playOnNextPrev.value;
 
   @override
-  bool get enableVolumeFadeOnPlayPause => settings.player.enableVolumeFadeOnPlayPause.value && !AudioOutputController.inst.isForcedOff(AudioOutputForcedOff.fadeOnPlayPause);
+  bool get enableVolumeFadeOnPlayPause => settings.player.enableVolumeFadeOnPlayPause.value;
 
   @override
   bool get playerInfiniyQueueOnNextPrevious => settings.player.infiniyQueueOnNextPrevious.value;
@@ -2770,15 +1706,10 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   bool get playerPauseOnVolume0 => settings.player.pauseOnVolume0.value;
 
   @override
-  PlayerRepeatMode get playerRepeatMode => _partyGate?.getPlaybackRepeatMode() ?? settings.player.repeatMode.value;
+  RepeatMode get playerRepeatMode => settings.player.repeatMode.value;
 
   @override
-  PlayerRepeatMode get displayRepeatMode => forcedRepeatMode.value ?? settings.player.repeatMode.value;
-
-  // @override
-  // bool get shuffleReflectInQueue => settings.player.shuffleReflectInQueue.value;
-
-  // bool get isShuffleReflectingInQueue => playerRepeatMode == PlayerRepeatMode.shuffle && shuffleReflectInQueue;
+  bool get playerResumeAfterOnVolume0Pause => settings.player.resumeAfterOnVolume0Pause.value;
 
   @override
   bool get jumpToFirstItemAfterFinishingQueue => settings.player.jumpToFirstTrackAfterFinishingQueue.value;
@@ -2788,12 +1719,6 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
 
   @override
   int get listenCounterMarkPlayedSeconds => settings.isTrackPlayedSecondsCount.value;
-
-  @override
-  int getListenRestartPositionThresholdMS() => _getSeekDurationSeconds() * 1000;
-
-  @override
-  bool get canUseItemPlaybackRange => _partyGate == null;
 
   @override
   int get maximumSleepTimerMins => kMaximumSleepTimerMins;
@@ -2810,141 +1735,26 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   @override
   Duration get defaultVolume0ResumeThreshold => Duration(minutes: settings.player.volume0ResumeThresholdMin.value);
 
-  @override
-  Duration get defaultConnectWiredResumeThresholdMin => Duration(minutes: settings.player.connectWiredResumeThresholdMin.value);
-
-  @override
-  Duration get defaultConnectWirelessResumeThresholdMin => Duration(minutes: settings.player.connectWirelessResumeThresholdMin.value);
-
   bool get previousButtonReplays => settings.previousButtonReplays.value;
-
-  int _getSeekDurationSeconds() {
-    if (settings.player.isSeekDurationPercentage.value) {
-      final sFromP = (currentItemDuration.value?.inSeconds ?? 0) * (settings.player.seekDurationInPercentage.value / 100);
-      return sFromP.toInt();
-    }
-    return settings.player.seekDurationInSeconds.value;
-  }
-
-  /// wether previous would only restart the current item, the ui shouldn't animate towards another one.
-  bool get previousButtonWillReplay {
-    if (!previousButtonReplays) return false;
-
-    final secondsToReplay = _getSeekDurationSeconds();
-    final itemStartMS = getCurrentItemStartMS() ?? 0;
-    final playedSinceStartMS = currentPositionMS.value - itemStartMS;
-    return secondsToReplay > 0 && playedSinceStartMS > secondsToReplay * 1000;
-  }
-
-  bool _hasPreviousItem() => currentIndex.value != 0 || playerInfiniyQueueOnNextPrevious || shufflePeekPreviousIndex() != null;
-
-  /// null when the skip should leave the current item.
-  int? _skipChapterTargetMS({required bool forward}) {
-    if (!settings.skipButtonsJumpChapters.value) return null;
-    return ChaptersController.inst.adjacentChapterStartMS(forward: forward);
-  }
-
-  bool skipWillStayInItem({required bool forward, required bool jumpChapters}) {
-    if (currentQueue.value.length == 1) return true;
-    if (jumpChapters && _skipChapterTargetMS(forward: forward) != null) return true;
-    if (forward) return false;
-    return previousButtonWillReplay || !_hasPreviousItem();
-  }
 
   // ------------------------------------------------------------
 
   Future<void> togglePlayPause() {
-    if (playWhenReady.value) {
+    if (isPlaying.value) {
       return pause();
     } else {
       return play();
     }
   }
 
-  // -- user entry points (ui, notification, headset..), the only ones a party can take over.
-  // -- internal calls keep using the raw methods.
-
-  Future<void> userPlay() {
-    if (partyGate?.interceptPlay() == true) return Future.value();
-    return play();
-  }
-
-  Future<void> userPause({int? pauseFadeMillis}) {
-    if (partyGate?.interceptPause(isUserInitiated: true) == true) return Future.value();
-    return pause(pauseFadeMillis: pauseFadeMillis);
-  }
-
-  Future<void> userTogglePlayPause() => playWhenReady.value ? userPause() : userPlay();
-
-  Future<void> userSeek(Duration position) {
-    final liveWindow = currentLiveWindow.value;
-    if (liveWindow != null && liveWindow.isAtEdge(position.inMilliseconds)) return userSeekToLiveEdge();
-    if (partyGate?.interceptSeek(position) == true) return Future.value();
-    return seek(position);
-  }
-
-  Future<void> userSeekToLiveEdge() {
-    final edge = currentLiveWindow.value?.edge;
-    if (edge != null && partyGate?.interceptSeek(edge) == true) return Future.value();
-    return seekToLiveEdge();
-  }
-
-  @override
-  Future<void> seekToLiveEdge() {
-    final edge = currentLiveWindow.value?.edge;
-    if (edge != null) {
-      seekCount++;
-      lastSeekPositionMS = edge.inMilliseconds;
-      NowPlayingBroadcaster.inst.onSeek(lastSeekPositionMS);
-    }
-    return super.seekToLiveEdge();
-  }
-
-  Future<void> userSkipToNext({bool jumpChapters = true}) {
-    if (partyGate?.interceptSkip(offset: 1) == true) return Future.value();
-    return skipToNext(jumpChapters: jumpChapters);
-  }
-
-  Future<void> userSkipToPrevious({bool jumpChapters = true}) {
-    if (partyGate?.interceptSkip(offset: -1) == true) return Future.value();
-    return skipToPrevious(jumpChapters: jumpChapters);
-  }
-
-  Future<void> userSkipToQueueItem(int index) {
-    if (index != currentIndex.value && partyGate?.interceptSkip(index: index) == true) return Future.value();
-    return skipToQueueItem(index);
-  }
-
-  /// [times] is for [PlayerRepeatMode.forNtimes], the current [numberOfRepeats] is kept when null.
-  void userSetRepeatMode(PlayerRepeatMode repeatMode, {int? times}) {
-    final repeats = times ?? numberOfRepeats.value;
-    if (partyGate?.interceptRepeatMode(repeatMode, repeats) == true) return;
-    if (times != null) updateNumberOfRepeats(times);
-    settings.player.repeatMode.save(repeatMode);
-  }
-
-  /// returns the requested mode.
-  @override
-  PlayerRepeatMode userCycleRepeatMode() {
-    final repeatMode = displayRepeatMode.nextElement(PlayerRepeatMode.values);
-    userSetRepeatMode(repeatMode);
-    return repeatMode;
-  }
-
-  /// lets position listeners tell a seek apart from playback, without hooking into every seek path.
-  int seekCount = 0;
-  int lastSeekPositionMS = 0;
-
   @override
   Future<void> seek(Duration position) async {
-    seekCount++;
-    lastSeekPositionMS = position.inMilliseconds;
-    NowPlayingBroadcaster.inst.onSeek(lastSeekPositionMS);
     Future<void> plsSeek() => super.seek(position);
 
-    await currentItem.value?.execute(
+    await currentItem.value?._execute(
       selectable: (finalItem) => plsSeek(),
       youtubeID: (finalItem) async {
+        final wasPlayWhenReady = willPlayWhenReady;
         File? cachedAudioFile = _nextSeekSetAudioCache?.getFileIfPlaying(finalItem.id);
         File? cachedVideoFile = _nextSeekSetVideoCache?.getFileIfPlaying(finalItem.id);
         if (cachedAudioFile != null || cachedVideoFile != null) {
@@ -2968,11 +1778,10 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
 
             await setSource(
               AudioVideoSource.file(cachedAudioFile.path),
-              index: currentIndex.value,
               item: currentItem.value,
               keepOldVideoSource: true,
-              initialPosition: position,
               cachedAudioPath: cachedAudioFile.path,
+              startPlaying: () => willPlayWhenReady,
               videoOptions: _isAudioOnlyPlayback
                   ? null
                   : VideoSourceOptions(
@@ -2995,11 +1804,10 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
             _nextSeekSetAudioCache = null;
             await setSource(
               AudioVideoSource.file(cachedAudioFile.path),
-              index: currentIndex.value,
               item: currentItem.value,
               keepOldVideoSource: true,
-              initialPosition: position,
               cachedAudioPath: cachedAudioFile.path,
+              startPlaying: () => willPlayWhenReady,
             );
 
             _isCurrentAudioFromCache = true;
@@ -3007,7 +1815,7 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
           // <=======>
 
           await plsSeek();
-          if (_willPlayWhenReady) onPlayRaw(attemptFixVolume: false);
+          if (wasPlayWhenReady) onPlayRaw();
         } else {
           await plsSeek();
         }
@@ -3016,50 +1824,38 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   }
 
   @override
-  Future<void> skipToNext({bool? andPlay, bool isManualSkip = true, bool jumpChapters = true}) async {
-    final chapterTargetMS = isManualSkip && jumpChapters ? _skipChapterTargetMS(forward: true) : null;
-    if (chapterTargetMS != null) {
-      await seek(Duration(milliseconds: chapterTargetMS));
-      return;
+  Future<void> skipToPrevious() async {
+    if (previousButtonReplays) {
+      final int secondsToReplay;
+      if (settings.player.isSeekDurationPercentage.value) {
+        final sFromP = (currentItemDuration.value?.inSeconds ?? 0) * (settings.player.seekDurationInPercentage.value / 100);
+        secondsToReplay = sFromP.toInt();
+      } else {
+        secondsToReplay = settings.player.seekDurationInSeconds.value;
+      }
+
+      if (secondsToReplay > 0 && currentPositionMS.value > secondsToReplay * 1000) {
+        await seek(Duration.zero);
+        return;
+      }
     }
 
-    await super.skipToNext(andPlay: andPlay, isManualSkip: isManualSkip);
-  }
-
-  @override
-  Future<void> skipToPrevious({bool isManualSkip = true, bool jumpChapters = true}) async {
-    final chapterTargetMS = isManualSkip && jumpChapters ? _skipChapterTargetMS(forward: false) : null;
-    if (chapterTargetMS != null) {
-      await seek(Duration(milliseconds: chapterTargetMS));
-      return;
-    }
-
-    if (previousButtonWillReplay) {
-      await seekToItemStart();
-      return;
-    }
-
-    await super.skipToPrevious(isManualSkip: isManualSkip);
+    await super.skipToPrevious();
   }
 
   @override
   Future<void> onDispose() async {
-    mediaItem.add(null);
-    VideoController.inst.dropVideoFrameHold();
     await [
       super.onDispose(),
-      if (Platform.isAndroid) AudioService.forceStop(),
+      AudioService.forceStop(),
     ].execute();
-    SMTCController.instance?.onStop();
-    _refreshWindowsTaskbar(false, null);
-    _refreshTrayService(false, null);
   }
 
   Timer? _headsetButtonClickTimer;
   int _headsetClicksCount = 0;
 
   Timer _createHeadsetClicksTimer(void Function() callback) {
-    return Timer(const Duration(milliseconds: 250), () {
+    return Timer(Duration(milliseconds: 250), () {
       callback();
 
       // -- reset timer
@@ -3072,10 +1868,10 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
   @override
   Future<void> click([MediaButton button = MediaButton.media]) async {
     if (button == MediaButton.next) {
-      userSkipToNext();
+      skipToNext();
       return;
     } else if (button == MediaButton.previous) {
-      userSkipToPrevious();
+      skipToPrevious();
       return;
     }
 
@@ -3084,316 +1880,150 @@ class NamidaAudioVideoHandler<Q extends Playable> extends BasicAudioHandler<Q> w
     _headsetButtonClickTimer?.cancel();
 
     if (_headsetClicksCount == 1) {
-      _headsetButtonClickTimer = _createHeadsetClicksTimer(userTogglePlayPause);
+      _headsetButtonClickTimer = _createHeadsetClicksTimer(willPlayWhenReady ? pause : play);
     } else if (_headsetClicksCount == 2) {
-      _headsetButtonClickTimer = _createHeadsetClicksTimer(userSkipToNext);
+      _headsetButtonClickTimer = _createHeadsetClicksTimer(skipToNext);
     } else if (_headsetClicksCount == 3) {
-      _headsetButtonClickTimer = _createHeadsetClicksTimer(userSkipToPrevious);
+      _headsetButtonClickTimer = _createHeadsetClicksTimer(skipToPrevious);
     }
   }
 
   @override
-  Future<void> fastForward() => Player.inst.seekSecondsForward();
+  Future<void> fastForward() async => await onFastForward();
 
   @override
-  Future<void> rewind() => Player.inst.seekSecondsBackward();
-
-  @override
-  Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
-    switch (name) {
-      case HomeWidgetController.actionShuffle:
-        // await shuffleNextItems();
-        settings.player.shuffleQueue.save(!settings.player.shuffleQueue.value);
-      case HomeWidgetController.actionCycleRepeat:
-        userCycleRepeatMode();
-      case HomeWidgetController.actionWidgetsEnabled:
-        HomeWidgetController.instance?.setHasWidgets(true);
-      case HomeWidgetController.actionWidgetsDisabled:
-        HomeWidgetController.instance?.setHasWidgets(false);
-      default:
-        final isNotificationButton = await _onNotificationButtonPressed(name);
-        if (!isNotificationButton) return super.customAction(name, extras);
-    }
-  }
+  Future<void> rewind() async => await onRewind();
 
   Future<Duration?> setSource(
-    UriSource source, {
+    AudioVideoSource source, {
     required Q? item,
-    required int index,
+    bool preload = true,
+    int? initialIndex,
     Duration? initialPosition,
-    String? audioTrackId,
-    FutureOr<Duration?> Function(Duration duration)? initialPositionFallback,
+    required bool Function() startPlaying,
     VideoSourceOptions? videoOptions,
     bool isVideoFile = false,
     String? cachedAudioPath,
     bool keepOldVideoSource = false,
   }) async {
     if (isVideoFile && videoOptions != null) {
-      _setLastAccessedForSourceIfFileTry(videoOptions.source);
+      final source = videoOptions.source;
+      if (source is UriSource) File.fromUri(source.uri).setLastAccessedTry(DateTime.now());
     }
     if (cachedAudioPath != null) {
       File(cachedAudioPath).setLastAccessedTry(DateTime.now());
     }
     if (!keepOldVideoSource) _latestVideoOptions = videoOptions;
-    final duration = await setAudioSource(
-      ItemPrepareConfig<Q, UriSource>(
-        source,
-        item: item,
-        index: index,
-        initialPosition: initialPosition,
-        audioTrackId: audioTrackId,
-        videoOptions: videoOptions,
-        keepOldVideoSource: keepOldVideoSource,
-      ),
+    return setAudioSource(
+      source,
+      item: item,
+      preload: preload,
+      initialIndex: initialIndex,
+      initialPosition: initialPosition,
+      startPlaying: startPlaying,
+      videoOptions: videoOptions,
+      keepOldVideoSource: keepOldVideoSource,
     );
-    if (initialPosition == null && initialPositionFallback != null && duration != null) {
-      final p = await initialPositionFallback(duration);
-      if (p != null && p > Duration.zero && p != initialPosition) seek(p);
-    }
-    return duration;
-  }
-
-  Future<void> _waitForQueueRestore() {
-    return QueueController.inst.latestQueueRestored.timeout(const Duration(seconds: 20), onTimeout: () {});
   }
 
   @override
-  Future<List<MediaItem>> getChildren(String parentMediaId, [Map<String, dynamic>? options]) async {
-    await _waitForQueueRestore();
-    return super.getChildren(parentMediaId, options);
-  }
-
-  @override
-  Future<MediaItem?> getMediaItem(String mediaId) async {
-    await _waitForQueueRestore();
-    return super.getMediaItem(mediaId);
-  }
-
-  @override
-  Future<void> playFromMediaId(String mediaId, [Map<String, dynamic>? extras]) async {
-    await _waitForQueueRestore();
-    return super.playFromMediaId(mediaId, extras);
-  }
-
-  @override
-  Future<MediaItem> itemToMediaItem(Q item) {
-    return item.execute(
+  MediaItem itemToMediaItem(Q item) {
+    return item._execute(
       selectable: (finalItem) {
         int durMS = finalItem.track.durationMS;
-        return finalItem.toMediaItem(currentIndex.value, currentQueue.value.length, durMS > 0 ? durMS.milliseconds : currentItemDuration.value, null);
+        return finalItem.toMediaItem(currentIndex.value, currentQueue.value.length, durMS > 0 ? durMS.milliseconds : currentItemDuration.value);
       },
       youtubeID: (finalItem) =>
-          finalItem.toMediaItem(finalItem.id, _ytNotificationVideoInfo, _ytNotificationVideoThumbnail, currentIndex.value, currentQueue.value.length, currentItemDuration.value, null),
-    )!;
-  }
-
-  @override
-  String itemToMediaItemId(Q item) {
-    return item.execute(
-      selectable: (finalItem) => finalItem.toMediaItemId(),
-      youtubeID: (finalItem) => finalItem.toMediaItemId(),
+          finalItem.toMediaItem(finalItem.id, _ytNotificationVideoInfo, _ytNotificationVideoThumbnail, currentIndex.value, currentQueue.value.length, currentItemDuration.value),
     )!;
   }
 
   // ------- video -------
 
-  Future<void> setVideoSource({
-    required AudioVideoSource source,
-    bool loopingAnimation = false,
-    int? sourceDurationMS,
-    bool isFile = false,
-    bool videoOnly = false,
-    int? startOffsetMS,
-  }) async {
-    if (isFile) _setLastAccessedForSourceIfFileTry(source);
+  Future<void> setVideoSource({required AudioVideoSource source, bool loopingAnimation = false, bool isFile = false, bool videoOnly = false}) async {
+    if (isFile && source is UriSource) File.fromUri(source.uri).setLastAccessedTry(DateTime.now());
     final videoOptions = VideoSourceOptions(
       source: source,
       loop: loopingAnimation,
-      videoOnly: videoOnly,
-      durationMS: sourceDurationMS,
-      startOffsetMS: startOffsetMS,
+      videoOnly: false,
     );
     _latestVideoOptions = videoOptions;
     await super.setVideo(videoOptions);
   }
 
-  Future<void> _setLastAccessedForSourceIfFileTry(AudioVideoSource source) async {
-    if (source is UriSource && source.uri.isScheme('file')) {
-      try {
-        final file = File.fromUri(source.uri);
-        await file.setLastAccessed(DateTime.now());
-      } catch (_) {}
-    }
-  }
+  @override
+  MediaControlsProvider get mediaControls => _mediaControls;
+
+  static const _mediaControls = MediaControlsProvider(
+    skipToPrevious: MediaControl.skipToPrevious,
+    pause: MediaControl.pause,
+    play: MediaControl.play,
+    skipToNext: MediaControl.skipToNext,
+    stop: MediaControl.stop,
+    fastForward: MediaControl.fastForward,
+    rewind: MediaControl.rewind,
+  );
 
   // -- builders
 
-  UriSource _buildAVSource(
-    Uri uriDDL, {
-    required int? size,
-    required File cacheFile,
-    required String videoId,
-    required VideoStreamsResult? streamsResult,
-    required void Function(File cachedFile) onFirstCacheDone,
-  }) {
-    // -- this part might not be used, live streams are built different early
-    // final isLive = streamsResult != null && (streamsResult.info?.isLive == true || streamsResult.audioStreams.isEmpty && streamsResult.mixedStreams.isNotEmpty);
-    // if (isLive) {
-    //   if (streamsResult.hlsManifestUrl != null) {
-    //     return HlsSource(Uri.parse(streamsResult.hlsManifestUrl!));
-    //   } else if (streamsResult.dashManifestUrl != null) {
-    //     return DashSource(Uri.parse(streamsResult.dashManifestUrl!));
-    //   } else {
-    //     return AudioVideoSource.file('');
-    //   }
-    // }
-    return _buildCacheableAVSource(
-      uriDDL,
-      size: size,
-      cacheFile: cacheFile,
-      onFirstCacheDone: onFirstCacheDone,
-      onFetched: (cachedFile) {},
-    );
+  AudioVideoSource _buildLockCachingAudioSource(Uri uri, {required AudioStream stream, required String videoId, required VideoStreamsResult? streamsResult}) {
+    final isLive = streamsResult != null && streamsResult.audioStreams.isEmpty && streamsResult.mixedStreams.isNotEmpty;
+    return isLive
+        ? HlsSource(uri)
+        : LockCachingAudioSource(
+            uri,
+            cacheFile: File(stream.cachePath(videoId)),
+            onCacheDone: (cacheFile) async => await _onAudioCacheDone(videoId, cacheFile),
+          );
   }
 
-  UriSource _buildLockCachingAudioSource(Uri uriDDL, {required AudioStream stream, required String videoId, required VideoStreamsResult? streamsResult}) {
-    return _buildAVSource(
-      uriDDL,
-      size: stream.sizeInBytes,
-      cacheFile: File(stream.cachePath(videoId)),
-      videoId: videoId,
-      streamsResult: streamsResult,
-      onFirstCacheDone: (cachedFile) => _onAudioFirstCacheDone(videoId, cachedFile, stream, streamsResult?.info),
-    );
-  }
-
-  UriSource _buildLockCachingVideoSource(Uri uriDDL, {required VideoStream stream, required String videoId, required VideoStreamsResult? streamsResult}) {
-    return _buildAVSource(
-      uriDDL,
-      size: stream.sizeInBytes,
-      cacheFile: File(stream.cachePath(videoId)),
-      videoId: videoId,
-      streamsResult: streamsResult,
-      onFirstCacheDone: (cachedFile) => _onVideoFirstCacheDone(videoId, cachedFile, stream, streamsResult?.info),
-    );
-  }
-
-  static AVPlayer createPlayer({
-    bool disableVideo = false,
-    required AudioPlayer Function() exoplayerCreator,
-    required AudioPlayer Function() exoplayerSWCreator,
-  }) {
-    var pl = settings.player.internalPlayer.value;
-    if (pl == InternalPlayerType.auto) {
-      pl = InternalPlayerType.platformDefault;
-    }
-    return switch (pl) {
-      InternalPlayerType.auto => CustomMPVPlayer(disableVideo: disableVideo), // shouldn't happen
-      InternalPlayerType.exoplayer => CustomAudioPlayer(exoplayerCreator()),
-      InternalPlayerType.exoplayer_sw => CustomAudioPlayer(exoplayerSWCreator()),
-      InternalPlayerType.mpv => CustomMPVPlayer(disableVideo: disableVideo),
-    };
-  }
-
-  @override
-  AVPlayer createPlayerInstance() {
-    final player = createPlayer(
-      exoplayerCreator: () => _createAndroidPlayer(preferSWDecoders: false),
-      exoplayerSWCreator: () => _createAndroidPlayer(preferSWDecoders: true),
-    );
-    final playerSettings = settings.player;
-    player.setAudioOutput(
-      playerSettings.audioOutputDevice.value,
-      bitPerfect: playerSettings.bitPerfect.value,
-      exclusive: playerSettings.exclusiveMode.value,
-      mono: playerSettings.monoAudio.value,
-    );
-    return player;
-  }
-
-  AudioPlayer _createAndroidPlayer({required bool preferSWDecoders}) {
-    return AudioPlayer(
-      androidApplyAudioAttributes: false,
-      handleInterruptions: false,
-      handleAudioSessionActivation: true,
-      audioLoadConfiguration: defaultAndroidLoadConfig,
-      audioPipeline: AudioPipeline(
-        androidAudioEffects: [
-          ?equalizerExtended?.androidAudioEffect,
-          ?loudnessEnhancerExtended?.androidAudioEffect,
-        ],
-      ),
-      preferSWDecoders: preferSWDecoders,
-    );
+  AudioVideoSource _buildLockCachingVideoSource(Uri uri, {required VideoStream stream, required String videoId, required VideoStreamsResult? streamsResult}) {
+    final isLive = streamsResult != null && streamsResult.audioStreams.isEmpty && streamsResult.mixedStreams.isNotEmpty;
+    return isLive
+        ? HlsSource(uri)
+        : LockCachingVideoSource(
+            uri,
+            cacheFile: File(stream.cachePath(videoId)),
+            onCacheDone: (cacheFile) async => await _onVideoCacheDone(videoId, cacheFile),
+          );
   }
 }
 
 // ----------------------- Extensions --------------------------
 extension TrackToAudioSourceMediaItem on Selectable {
-  FutureOr<UriSource> toAudioSource(int currentIndex, int queueLength, Duration? duration, {bool cache = true}) {
-    if (track.isNetwork) {
-      return _buildTrackNetworkAudioSource(tr: this.track);
-    }
+  UriSource toAudioSource(int currentIndex, int queueLength, Duration? duration) {
     return AudioVideoSource.file(
       track.path,
-      // tag: toMediaItem(currentIndex, queueLength, duration),
+      tag: toMediaItem(currentIndex, queueLength, duration),
     );
   }
 
-  String toMediaItemId() => track.path;
-
-  Future<MediaItem> toMediaItem(int currentIndex, int queueLength, Duration? duration, bool? isFavourite) async {
+  MediaItem toMediaItem(int currentIndex, int queueLength, Duration? duration) {
     final tr = track.toTrackExt();
     final artist = tr.originalArtist == '' ? UnknownTags.ARTIST : tr.originalArtist;
-    final imagePath = tr.pathToImage;
-    String? imagePathToUse = await File(imagePath).exists() ? imagePath : null;
-    imagePathToUse ??= Indexer.inst.getFallbackFolderArtworkPath(folder: tr.folder);
-    final extraTags = tr.extraTags;
+    final imagePage = tr.pathToImage;
     return MediaItem(
-      id: this.toMediaItemId(),
+      id: tr.path,
       title: tr.title,
       displayTitle: tr.title,
-      displaySubtitle: tr.hasUnknownAlbum ? artist : "$artist - ${tr.originalAlbum}",
+      displaySubtitle: tr.hasUnknownAlbum ? artist : "$artist - ${tr.album}",
       displayDescription: "${currentIndex + 1}/$queueLength",
       artist: artist,
-      albumArtist: tr.hasUnknownAlbumArtist ? null : tr.albumArtist,
-      album: tr.hasUnknownAlbum ? '' : tr.originalAlbum,
+      album: tr.hasUnknownAlbum ? '' : tr.album,
       genre: tr.originalGenre,
       duration: duration ?? Duration(milliseconds: tr.durationMS),
-      artUri: _fileToContentUri(imagePathToUse ?? AppPaths.NAMIDA_LOGO_LAYER),
-      rating: _heartRatingOf(isFavourite),
-      extras: {
-        NowPlayingExtras.path: tr.path,
-        NowPlayingExtras.queueIndex: currentIndex,
-        NowPlayingExtras.queueLength: queueLength,
-        if (extraTags != null)
-          for (final e in extraTags.entries) '${NowPlayingExtras.tagIdPrefix}${e.key}': e.value,
-      },
+      artUri: Uri.file(File(imagePage).existsSync() ? imagePage : AppPaths.NAMIDA_LOGO_MONET),
     );
-  }
-}
-
-extension NamidaVideoToVideoSource on NamidaVideo {
-  FutureOr<UriSource> toVideoSource() {
-    if (isNetwork) {
-      return _buildServerItemSource(path, serverFileSize: sizeInBytes, onFetched: (_) {});
-    }
-    return AudioVideoSource.file(path);
   }
 }
 
 extension YoutubeIDToMediaItem on YoutubeID {
-  String toMediaItemId() => id;
-
-  Future<MediaItem> toMediaItem(String videoId, VideoStreamInfo? videoInfo, File? thumbnail, int currentIndex, int queueLength, Duration? duration, bool? isFavourite) async {
-    final id = this.id.isNotEmpty ? this.id : videoInfo?.id ?? videoId;
-    final videoTitle = videoInfo?.title ?? await YoutubeInfoController.utils.getVideoName(videoId);
+  MediaItem toMediaItem(String videoId, VideoStreamInfo? videoInfo, File? thumbnail, int currentIndex, int queueLength, Duration? duration) {
+    final id = videoInfo?.id ?? videoId;
+    final videoTitle = videoInfo?.title ?? YoutubeInfoController.utils.getVideoName(videoId);
     final artistAndTitle = videoTitle?.splitArtistAndTitle();
-    final videoChannelTitle = videoInfo?.channelName ?? await YoutubeInfoController.utils.getVideoChannelName(videoId);
-    final isLiveNow = videoInfo?.isLiveNow == true;
-    final videoDuration = isLiveNow
-        ? null
-        : duration ?? videoInfo?.durSeconds?.seconds ?? await YoutubeInfoController.utils.getVideoDurationSeconds(videoId).then((value) => value?.seconds);
+    final videoChannelTitle = videoInfo?.channelName ?? YoutubeInfoController.utils.getVideoChannelName(videoId);
+    final videoDuration = duration ?? videoInfo?.durSeconds?.seconds ?? YoutubeInfoController.utils.getVideoDurationSeconds(videoId)?.seconds;
 
     final title = artistAndTitle?.$2?.keepFeatKeywordsOnly() ?? videoTitle ?? '';
     String? artistName = artistAndTitle?.$1;
@@ -3404,9 +2034,6 @@ extension YoutubeIDToMediaItem on YoutubeID {
       }
     }
 
-    final imagePath = thumbnail?.path;
-    String? imagePathToUse = imagePath != null && await File(imagePath).exists() ? imagePath : null;
-
     return MediaItem(
       id: id,
       title: title,
@@ -3416,44 +2043,14 @@ extension YoutubeIDToMediaItem on YoutubeID {
       displayTitle: videoTitle,
       displaySubtitle: videoChannelTitle,
       displayDescription: "${currentIndex + 1}/$queueLength",
-      extras: {
-        NowPlayingExtras.videoId: id,
-        NowPlayingExtras.queueIndex: currentIndex,
-        NowPlayingExtras.queueLength: queueLength,
-      },
-      duration: isLiveNow ? null : videoDuration ?? Duration.zero,
-      isLive: isLiveNow,
-      artUri: _fileToContentUri(imagePathToUse ?? AppPaths.NAMIDA_LOGO_LAYER),
-      rating: _heartRatingOf(isFavourite),
+      duration: videoDuration ?? Duration.zero,
+      artUri: Uri.file((thumbnail != null && thumbnail.existsSync()) ? thumbnail.path : AppPaths.NAMIDA_LOGO_MONET),
     );
   }
 }
 
-Rating? _heartRatingOf(bool? isFavourite) {
-  if (isFavourite == null) return null;
-  return Rating.newHeartRating(isFavourite);
-}
-
-Uri _fileToContentUri(String filePath) {
-  if (Platform.isAndroid) {
-    final artworkProviderAuthority = NamidaDeviceInfo.packageInfo?.packageName;
-    if (artworkProviderAuthority != null) {
-      try {
-        return Uri(
-          scheme: 'content',
-          host: artworkProviderAuthority,
-          queryParameters: {'path': filePath},
-        );
-      } catch (_) {
-        // -- error in content uri means nothing more than android auto/etc not showing artworks
-      }
-    }
-  }
-  return Uri.file(filePath);
-}
-
-extension PlayableExecuter on Playable {
-  T? execute<T>({
+extension _PlayableExecuter on Playable {
+  T? _execute<T>({
     required T Function(Selectable finalItem) selectable,
     required T Function(YoutubeID finalItem) youtubeID,
   }) {
@@ -3465,22 +2062,9 @@ extension PlayableExecuter on Playable {
     }
     return null;
   }
-
-  FutureOr<T?> executeAsync<T>({
-    required FutureOr<T?> Function(Selectable finalItem) selectable,
-    required FutureOr<T?> Function(YoutubeID finalItem) youtubeID,
-  }) {
-    final item = this;
-    if (item is Selectable) {
-      return selectable(item);
-    } else if (item is YoutubeID) {
-      return youtubeID(item);
-    }
-    return null;
-  }
 }
 
-typedef YoutubeIDToMediaItemCallback = Future<MediaItem> Function(int index, int queueLength, bool isFavourite);
+typedef YoutubeIDToMediaItemCallback = MediaItem Function(int index, int queueLength);
 
 /// Used to indicate that a file has been cached and should be set as a source.
 class _NextSeekCachedFileData {
@@ -3496,181 +2080,4 @@ class _NextSeekCachedFileData {
     if (currentVideoId == videoId) return cacheFile;
     return null;
   }
-}
-
-UriSource _buildCacheableAVSource(
-  Uri uriDDL, {
-  required int? size,
-  Map<String, String>? headers,
-  required File cacheFile,
-  required void Function(File cachedFile) onFirstCacheDone,
-  required void Function(File cachedFile) onFetched,
-}) {
-  final cacheConfig = HttpCacheManager.instance.createStreamConfig();
-  if (headers != null) cacheConfig.requestHeaders.addAll(headers);
-  if (size != null && size > 0) {
-    // -- usually required for yt new urls that enforces chunk streaming
-    cacheConfig.requestHeaders['Range'] = 'bytes=0-${size - 1}';
-  }
-  cacheConfig.onCacheDone = (stream, file) {
-    onFirstCacheDone(file);
-  };
-  final cacheStream = HttpCacheManager.instance.createStream(
-    uriDDL,
-    file: cacheFile,
-    config: cacheConfig,
-  );
-  cacheStream.download().then(onFetched).ignoreError();
-  final cacheUrl = cacheStream.cacheUrl;
-  void disposeStream() => cacheStream.dispose(force: true);
-  return AudioVideoSource.uri(
-    cacheUrl,
-    onDispose: disposeStream,
-  );
-}
-
-Future<UriSource> _buildTrackNetworkAudioSource({required Track tr}) {
-  bool stillPlaying(String path) {
-    final current = Player.inst.currentItem.value;
-    return current is Selectable && path == current.track.path;
-  }
-
-  void onFetched(File cachedFile) async {
-    if (stillPlaying(tr.path)) {
-      await WaveformController.inst.generateWaveform(
-        path: cachedFile.path,
-        duration: Duration(milliseconds: tr.durationMS),
-        stillPlaying: (_) => stillPlaying(tr.path),
-      );
-    }
-  }
-
-  return _buildServerItemSource(tr.path, serverFileSize: tr.size, onFetched: onFetched);
-}
-
-Future<UriSource> _buildServerItemSource(String serverItemPath, {required int serverFileSize, required void Function(File cachedFile) onFetched}) async {
-  final uri = Uri.parse(serverItemPath);
-  final res = MediaUrlParseResult.parseFromUri(uri);
-  final id = res.id;
-  if (id == null || id.isEmpty) return AudioVideoSource.file('');
-
-  final cacheFile = ServerCacheController.cacheFileFor(res.type, res.username, id);
-
-  if (await cacheFile.exists()) {
-    // -- kept files stay playable offline even if the server file changed since
-    if (ServerCacheController.inst.isKept(serverItemPath) || await cacheFile.fileSize() == serverFileSize) {
-      onFetched(cacheFile);
-      return AudioVideoSource.file(cacheFile.path);
-    } else {
-      await cacheFile.tryDeleting();
-    }
-  }
-
-  final uriDDLInfo = await MusicWebServer.baseUrlToActualUrl(
-    serverItemPath,
-    uri: uri,
-    onFetchedIfLocal: onFetched,
-  );
-
-  if (uriDDLInfo == null) return AudioVideoSource.file('');
-
-  if (!uriDDLInfo.allowStreamCaching) {
-    return AudioVideoSource.uri(uriDDLInfo.uri, headers: uriDDLInfo.headers);
-  }
-
-  return _buildCacheableAVSource(
-    uriDDLInfo.uri,
-    size: null,
-    headers: uriDDLInfo.headers,
-    cacheFile: cacheFile,
-    onFirstCacheDone: (cachedFile) {},
-    onFetched: onFetched,
-  );
-}
-
-class ItemPrepareConfigSelectable<Q, S extends UriSource> extends ItemPrepareConfig<Q, S> {
-  final CurrentVideoConfig videoUpdateConfig;
-  const ItemPrepareConfigSelectable(
-    super.source, {
-    required super.index,
-    required super.initialPosition,
-    required super.videoOptions,
-    required super.audioTrackId,
-    required this.videoUpdateConfig,
-    super.item,
-    super.itemExists,
-    super.keepOldVideoSource = false,
-  });
-}
-
-class _YTNetworkSourceResult {
-  final UriSource finalAudioSource;
-  final VideoSourceOptions? videoSourceOptions;
-  final AudioStream? audioStream;
-  final VideoStream? videoStream;
-  final VideoStreamsResult streamsResult;
-  final VideoStreamInfo? updatedInfo;
-  final bool isAudioFromCache;
-
-  const _YTNetworkSourceResult({
-    required this.finalAudioSource,
-    required this.videoSourceOptions,
-    required this.audioStream,
-    required this.videoStream,
-    required this.streamsResult,
-    required this.updatedInfo,
-    required this.isAudioFromCache,
-  });
-}
-
-class _ItemPrepareConfigYoutubeID<Q, S extends UriSource> extends ItemPrepareConfig<Q, S> {
-  final AudioStream? audioStream;
-  final VideoStream? videoStream;
-  final AudioCacheDetails? cachedAudio;
-  final NamidaVideo? cachedVideo;
-  final List<NamidaVideo> allCachedVideos;
-  final bool isAudioFromCache;
-  final VideoStreamsResult? streamsResult;
-  final VideoStreamInfo? ytNotificationVideoInfo;
-  final File? ytNotificationVideoThumbnail;
-  final Duration? resolvedDuration;
-
-  /// used to upgrade streams when cached items are already assigned
-  final Completer<_YTNetworkSourceResult?>? upgradeCompleter;
-  final bool isVideoFile;
-  final String? cachedAudioPath;
-  final bool shouldReprepare;
-
-  const _ItemPrepareConfigYoutubeID(
-    super.source, {
-    required super.index,
-    required super.initialPosition,
-    required super.videoOptions,
-    required super.audioTrackId,
-    required this.audioStream,
-    required this.videoStream,
-    required this.cachedAudio,
-    required this.cachedVideo,
-    required this.allCachedVideos,
-    required this.isAudioFromCache,
-    required this.streamsResult,
-    required this.ytNotificationVideoInfo,
-    required this.ytNotificationVideoThumbnail,
-    required this.resolvedDuration,
-    required this.upgradeCompleter,
-    required this.isVideoFile,
-    required this.cachedAudioPath,
-    super.item,
-    super.itemExists,
-    super.keepOldVideoSource = false,
-    required this.shouldReprepare,
-  });
-}
-
-class _NoPreparedConfigException implements Exception {
-  final String msg;
-  const _NoPreparedConfigException(this.msg);
-
-  @override
-  String toString() => msg;
 }

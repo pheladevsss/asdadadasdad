@@ -17,23 +17,19 @@ mixin LoadingItemsDelayMixin<T extends StatefulWidget> on State<T> {
     if (!shouldDelayLoading) return true;
     if (itemsLoadingdelayMS == 0) return false;
 
-    _loadingDelayCompleter ??= Completer<bool>();
-    _loadingDelayTimer ??= Timer(Duration(milliseconds: delayMS ?? itemsLoadingdelayMS), () {
-      _fillResults(mounted);
+    _loadingDelayCompleter = Completer<bool>();
+    _loadingDelayTimer = Timer(Duration(milliseconds: delayMS ?? itemsLoadingdelayMS), () {
+      _loadingDelayCompleter?.completeIfWasnt(mounted);
     });
     return await _loadingDelayCompleter?.future ?? false;
   }
 
-  void _fillResults(bool canLoad) {
-    _loadingDelayTimer?.cancel();
-    _loadingDelayTimer = null;
-    _loadingDelayCompleter?.completeIfWasnt(canLoad);
-    _loadingDelayCompleter = null;
-  }
-
   @override
   void dispose() {
-    _fillResults(false);
+    _loadingDelayTimer?.cancel();
+    _loadingDelayTimer = null;
+    _loadingDelayCompleter?.completeIfWasnt(false);
+    _loadingDelayCompleter = null;
     super.dispose();
   }
 }

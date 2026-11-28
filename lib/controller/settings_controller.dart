@@ -1,417 +1,357 @@
-import 'dart:async';
-import 'dart:collection';
-import 'dart:io';
-import 'dart:math' show Random;
-
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'package:basic_audio_handler/basic_audio_handler.dart';
-import 'package:flutter_scrollbar_modified/flutter_scrollbar_modified.dart';
 import 'package:history_manager/history_manager.dart';
 import 'package:youtipie/core/http.dart';
 
 import 'package:namida/base/settings_file_writer.dart';
-import 'package:namida/class/count_per_row.dart';
-import 'package:namida/class/eggs_data.dart';
 import 'package:namida/class/lang.dart';
-import 'package:namida/class/named_presets.dart';
-import 'package:namida/class/player_config_preset.dart';
 import 'package:namida/class/queue_insertion.dart';
-import 'package:namida/class/shortcut_data.dart';
-import 'package:namida/class/sort_chain.dart';
-import 'package:namida/controller/directory_index.dart';
-import 'package:namida/controller/file_browser.dart';
-import 'package:namida/controller/platform/shortcuts_manager/shortcuts_manager.dart';
-import 'package:namida/controller/romanizer/romanizer_engine.dart';
-import 'package:namida/controller/sync_manager/sync_manager.dart';
 import 'package:namida/core/constants.dart';
 import 'package:namida/core/enums.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/utils.dart';
-import 'package:namida/youtube/class/return_youtube_dislike.dart';
-import 'package:namida/youtube/class/sponsorblock.dart';
-import 'package:namida/youtube/controller/youtube_account_controller.dart';
 
-part 'settings.debug_keys.dart';
 part 'settings.equalizer.dart';
 part 'settings.extra.dart';
-part 'settings.keys.dart';
 part 'settings.player.dart';
-part 'settings.shortcuts.dart';
-part 'settings.party.dart';
-part 'settings.sync.dart';
-part 'settings.tutorial.dart';
 part 'settings.youtube.dart';
 
 final settings = _SettingsController._internal();
 
-class _SettingsController extends _SettingsKeysWriter {
+class _SettingsController with SettingsFileWriter {
   _SettingsController._internal();
 
-  Future<void> prepareAllSettings() async {
-    await Future.wait([
-      this.prepareSettingsFile(),
-      this.equalizer.prepareSettingsFile(),
-      this.player.prepareSettingsFile(),
-      this.youtube.prepareSettingsFile(),
-      this.extra.prepareSettingsFile(),
-      this.sync.prepareSettingsFile(),
-      this.party.prepareSettingsFile(),
-      this.tutorial.prepareSettingsFile(),
-      if (isDesktop) this.shortcuts.prepareSettingsFile(),
-    ]);
-    final legacyWindowBounds = _legacyWindowBounds;
-    if (legacyWindowBounds != null) {
-      _legacyWindowBounds = null;
-      if (extra.windowBounds.userValue == null) extra.windowBounds.save(legacyWindowBounds);
-    }
+  void prepareAllSettings() {
+    this.prepareSettingsFile();
+    this.equalizer.prepareSettingsFile();
+    this.player.prepareSettingsFile();
+    this.youtube.prepareSettingsFile();
+    this.extra.prepareSettingsFile();
   }
 
-  /// the main file stored the window bounds before `extra` existed, applied once both files loaded.
-  Rect? _legacyWindowBounds;
-
-  /// applies each settings file of an extracted backup, see [_SettingsKeysWriter.applyBackupJson].
-  Future<void> applyBackupFiles(String Function(String filePath) backupPathOf) async {
-    final writers = <_SettingsKeysWriter>[this, equalizer, player, youtube, extra, sync, party, tutorial, if (isDesktop) shortcuts];
-    for (final writer in writers) {
-      final backupFile = File(backupPathOf(writer.filePath));
-      final json = await backupFile.readAsJson();
-      if (json is Map<String, dynamic>) writer.applyBackupJson(json);
-    }
-  }
-
-  SettingsFileWriter syncWriterOf(SyncDataItem item) => switch (item) {
-    SyncDataItem.settingsGeneral => this,
-    SyncDataItem.settingsPlayer => player,
-    SyncDataItem.settingsYoutube => youtube,
-    _ => throw ArgumentError.value(item, 'item', 'not a settings item'),
-  };
-
-  @override
-  bool get syncable => true;
-
-  final equalizer = _EqualizerSettings._internal();
+  final equalizer = EqualizerSettings._internal();
   final player = _PlayerSettings._internal();
   final youtube = _YoutubeSettings._internal();
   final extra = _ExtraSettings._internal();
-  final tutorial = _TutorialSettings._internal();
-  final sync = _SyncSettings._internal();
-  final party = _PartySettings._internal();
-  final shortcuts = _ShortcutsSettings._internal();
 
-  late final language = _keyObject<NamidaLanguage?>('language', null, NamidaLanguage.fromJson, (v) => v?.toJson(), sync: false);
-  late final themeMode = _keyEnum('themeMode', ThemeMode.system, ThemeMode.values);
-  late final pitchBlack = _key('pitchBlack', false);
-  late final pitchBlackAdv = _key<int?>('pitchBlackAdv', null);
-  late final autoColor = _key('autoColor', true, sync: false);
-  late final animatedTheme = _key('animatedTheme', true, sync: false);
-  late final staticColor = _key<int?>('staticColor_v2', null);
-  late final staticColorDark = _key<int?>('staticColorDark_v2', null);
-  late final libraryTabs = _keyEnumList(
-    'libraryTabs',
-    const [LibraryTab.home, LibraryTab.tracks, LibraryTab.artists, LibraryTab.playlists, LibraryTab.folders, LibraryTab.youtube],
-    LibraryTab.values,
-    item: const _LibraryTabGroupCodec(),
-  );
+  final selectedLanguage = kDefaultLang.obs;
+  final themeMode = ThemeMode.system.obs;
+  final pitchBlack = false.obs;
+  final autoColor = true.obs;
+  final animatedTheme = true.obs;
+  final staticColor = kMainColorLight.intValue.obs;
+  final staticColorDark = kMainColorDark.intValue.obs;
+  final RxList<LibraryTab> libraryTabs = [
+    LibraryTab.home,
+    LibraryTab.tracks,
+    LibraryTab.artists,
+    LibraryTab.playlists,
+    LibraryTab.folders,
+    LibraryTab.youtube,
+  ].obs;
 
-  late final borderRadiusMultiplier = _key('borderRadiusMultiplier', isKuru ? 0.9 : 1.0);
-  late final fontScaleFactor = _key('fontScaleFactor', 0.85);
-  late final artworkCacheHeightMultiplier = _key('artworkCacheHeightMultiplier', isDesktop || isKuru ? 1.0 : 0.9, sync: false);
-  late final trackThumbnailSizeinList = _key('trackThumbnailSizeinList', isKuru ? 90.0 : 70.0);
-  late final trackListTileHeight = _key('trackListTileHeight', isKuru ? 60.0 : 70.0);
-  late final albumThumbnailSizeinList = _key('albumThumbnailSizeinList', 90.0);
-  late final albumListTileHeight = _key('albumListTileHeight', 90.0);
+  final borderRadiusMultiplier = 1.0.obs;
+  final fontScaleFactor = 0.9.obs;
+  final artworkCacheHeightMultiplier = 0.8.obs;
+  final trackThumbnailSizeinList = 70.0.obs;
+  final trackListTileHeight = 70.0.obs;
+  final albumThumbnailSizeinList = 90.0.obs;
+  final albumListTileHeight = 90.0.obs;
 
-  late final useMediaStore = _key('useMediaStore_v2', false, sync: false);
-  late final includeVideos = _key('includeVideos', true, sync: false);
-  late final cacheArtworks = _key('cacheArtworks', true, sync: false);
-  late final displayTrackNumberinAlbumPage = _key('displayTrackNumberinAlbumPage', true);
-  late final albumCardTopRightDate = _key('albumCardTopRightDate', true);
-  late final albumQuickPlayMode = _keyEnum('albumQuickPlayMode', QuickPlayMode.play, QuickPlayMode.values);
-  late final forceSquaredTrackThumbnail = _key('forceSquaredTrackThumbnail', false);
-  late final forceSquaredAlbumThumbnail = _key('forceSquaredAlbumThumbnail', false);
-  late final useAlbumStaggeredGridView = _key('useAlbumStaggeredGridView', false);
-  late final useSettingCollapsedTiles = _key('useSettingCollapsedTiles', true);
-  late final mediaGridCounts = _keyMap<LibraryTab, CountPerRow?>(
-    'mediaGridCounts',
-    const {LibraryTab.albums: null, LibraryTab.artists: null, LibraryTab.genres: null, LibraryTab.playlists: CountPerRow(1)},
-    key: LibraryTab.values.asCodec(),
-    value: const _CountPerRowCodec(),
-  );
-  late final subpageInfoStyles = _keyMap<MediaType, SubpageInfoStyle>(
-    'subpageInfoStyles',
-    const {
-      MediaType.album: SubpageInfoStyle.heroBanner,
-      MediaType.genre: SubpageInfoStyle.blurBackdrop,
-      MediaType.playlist: SubpageInfoStyle.banner,
-    },
-    key: MediaType.values.asCodec(),
-    value: SubpageInfoStyle.values.asCodec(),
-  );
-  late final artworkCollageStyle = _keyEnum('artworkCollageStyle', ArtworkCollageStyle.grid, ArtworkCollageStyle.values);
-  late final activeAlbumTypes = _keyMap<AlbumType, bool>(
-    'activeAlbumTypes',
-    const {AlbumType.single: true, AlbumType.normal: true},
-    key: AlbumType.values.asCodec(),
-  );
-  late final activeTrSearch = _keyMap<TrackTypeSearch, bool>(
-    'activeTrSearch',
-    const {TrackTypeSearch.tr: true, TrackTypeSearch.v: true},
-    key: TrackTypeSearch.values.asCodec(),
-  );
-  late final enableBlurEffect = _key('enableBlurEffect', isDesktop, sync: false);
-  late final enableGlowEffect = _key('enableGlowEffect', isDesktop, sync: false);
-  late final enableGlowBehindVideo = _key('enableGlowBehindVideo', false, sync: false);
-  late final hourFormat12 = _key('hourFormat12', true);
-  late final dateTimeFormat = _key('dateTimeFormat', isKuru ? '[dd.MM.yyyy] EEE' : 'MMM yyyy');
-  late final trackArtistsSeparators = _keyList<String>('trackArtistsSeparators', const ['&', ',', ';', '//', ' ft. ', ' x ']);
-  late final trackGenresSeparators = _keyList<String>('trackGenresSeparators', const ['&', ',', ';', '//', ' x ']);
-  late final trackAlbumsSeparators = _keyList<String>('trackAlbumsSeparators', const ['\u00A0']);
-  late final trackArtistsSeparatorsBlacklist = _keyList<String>('trackArtistsSeparatorsBlacklist', isKuru ? const ['T & Sugah', 'Miles & Miles'] : const []);
-  late final trackGenresSeparatorsBlacklist = _keyList<String>('trackGenresSeparatorsBlacklist', const []);
-  late final trackAlbumsSeparatorsBlacklist = _keyList<String>('trackAlbumsSeparatorsBlacklist', const []);
-  late final extensionsBlacklist = _keyList<String>('extensionsBlacklist', const [], sync: false);
-  late final fileBrowserSort = _keyEnum('fileBrowserSort', FileBrowserSortType.name, FileBrowserSortType.values);
-  late final fileBrowserSortReversed = _key('fileBrowserSortReversed', false);
-  late final tracksSortSearch = _keyEnum('tracksSortSearch', isKuru ? SortType.mostPlayed : SortType.title, SortType.values);
-  late final tracksSortSearchReversed = _key('tracksSortSearchReversed', false);
-  late final tracksSortSearchIsAuto = _key('tracksSortSearchIsAuto_v2', true);
-  late final tracksSearchShowLessRelevant = _key('tracksSearchShowLessRelevant', false);
-  static final _kDefaultGroupSorting = <MediaType, SortChain<GroupSortType>>{
-    MediaType.album: SortChain.of(isKuru ? const [GroupSortType.numberOfTracks] : const [GroupSortType.album], reverse: isKuru),
-    MediaType.artist: SortChain.of(isKuru ? const [GroupSortType.numberOfTracks] : const [GroupSortType.artistsList], reverse: isKuru),
-    MediaType.genre: SortChain.of(const [GroupSortType.genresList]),
-    MediaType.language: SortChain.of(const [GroupSortType.title]),
-    MediaType.mood: SortChain.of(const [GroupSortType.title]),
-    MediaType.tag: SortChain.of(const [GroupSortType.title]),
-    MediaType.playlist: SortChain.of(const [GroupSortType.modifiedDate]),
-  };
+  final useMediaStore = false.obs;
+  final includeVideos = true.obs;
+  final displayTrackNumberinAlbumPage = true.obs;
+  final albumCardTopRightDate = true.obs;
+  final forceSquaredTrackThumbnail = false.obs;
+  final forceSquaredAlbumThumbnail = false.obs;
+  final useAlbumStaggeredGridView = false.obs;
+  final useSettingCollapsedTiles = true.obs;
+  final albumGridCount = 2.obs;
+  final artistGridCount = 3.obs;
+  final genreGridCount = 2.obs;
+  final playlistGridCount = 1.obs;
+  final enableBlurEffect = false.obs;
+  final enableGlowEffect = false.obs;
+  final hourFormat12 = true.obs;
+  final dateTimeFormat = 'MMM yyyy'.obs;
+  final RxList<String> trackArtistsSeparators = <String>['&', ',', ';', '//', ' ft. ', ' x '].obs;
+  final RxList<String> trackGenresSeparators = <String>['&', ',', ';', '//', ' x '].obs;
+  final RxList<String> trackArtistsSeparatorsBlacklist = <String>[].obs;
+  final RxList<String> trackGenresSeparatorsBlacklist = <String>[].obs;
+  final tracksSort = SortType.title.obs;
+  final tracksSortReversed = false.obs;
+  final tracksSortSearch = SortType.title.obs;
+  final tracksSortSearchReversed = false.obs;
+  final tracksSortSearchIsAuto = true.obs;
+  final albumSort = GroupSortType.album.obs;
+  final albumSortReversed = false.obs;
+  final artistSort = GroupSortType.artistsList.obs;
+  final artistSortReversed = false.obs;
+  final genreSort = GroupSortType.genresList.obs;
+  final genreSortReversed = false.obs;
+  final playlistSort = GroupSortType.dateModified.obs;
+  final playlistSortReversed = false.obs;
+  final ytPlaylistSort = GroupSortType.dateModified.obs;
+  final ytPlaylistSortReversed = true.obs;
+  final indexMinDurationInSec = 5.obs;
+  final indexMinFileSizeInB = (100 * 1024).obs;
+  final RxList<TrackSearchFilter> trackSearchFilter = [
+    TrackSearchFilter.filename,
+    TrackSearchFilter.title,
+    TrackSearchFilter.artist,
+    TrackSearchFilter.album,
+  ].obs;
+  final playlistSearchFilter = ['name', 'creationDate', 'modifiedDate', 'moods', 'comment'].obs;
+  final directoriesToScan = kInitialDirectoriesToScan.toList().obs;
+  final directoriesToExclude = <String>[].obs;
+  final preventDuplicatedTracks = false.obs;
+  final respectNoMedia = false.obs;
+  final defaultBackupLocation = AppDirs.BACKUPS.obs;
+  final autoBackupIntervalDays = 2.obs;
+  final defaultFolderStartupLocation = kStoragePaths.first.obs;
+  final defaultFolderStartupLocationVideos = kStoragePaths.first.obs;
+  final enableFoldersHierarchy = true.obs;
+  final enableFoldersHierarchyVideos = true.obs;
+  final displayArtistBeforeTitle = true.obs;
+  final heatmapListensView = false.obs;
+  final RxList<String> backupItemslist = [
+    AppPaths.TRACKS_OLD,
+    AppPaths.TRACKS_DB_INFO.file.path,
+    AppPaths.TRACKS_STATS_OLD,
+    AppPaths.TRACKS_STATS_DB_INFO.file.path,
+    AppPaths.TOTAL_LISTEN_TIME,
+    AppPaths.VIDEOS_CACHE_OLD,
+    AppPaths.VIDEOS_CACHE_DB_INFO.file.path,
+    AppPaths.VIDEOS_LOCAL_OLD,
+    AppPaths.VIDEOS_LOCAL_DB_INFO.file.path,
+    AppPaths.SETTINGS,
+    AppPaths.SETTINGS_EQUALIZER,
+    AppDirs.PALETTES,
+    AppDirs.LYRICS,
+    AppDirs.PLAYLISTS,
+    AppDirs.PLAYLISTS_ARTWORKS,
+    AppDirs.HISTORY_PLAYLIST,
+    AppPaths.FAVOURITES_PLAYLIST,
+    AppDirs.QUEUES,
+    AppPaths.LATEST_QUEUE,
+    AppDirs.YT_PLAYLISTS,
+    AppDirs.YT_PLAYLISTS_ARTWORKS,
+    AppDirs.YT_HISTORY_PLAYLIST,
+    AppPaths.YT_LIKES_PLAYLIST,
+    AppPaths.CACHE_VIDEOS_PRIORITY.file.path,
+    AppDirs.YT_DOWNLOAD_TASKS,
+  ].obs;
+  final enableVideoPlayback = true.obs;
+  final enableLyrics = false.obs;
+  final lyricsSource = LyricsSource.auto.obs;
+  final videoPlaybackSource = VideoPlaybackSource.auto.obs;
+  final RxList<String> youtubeVideoQualities = ['480p', '360p', '240p', '144p'].obs;
+  final animatingThumbnailScaleMultiplier = 1.0.obs;
+  final animatingThumbnailIntensity = 25.obs;
+  final animatingThumbnailInversed = false.obs;
+  final enablePartyModeInMiniplayer = false.obs;
+  final enablePartyModeColorSwap = true.obs;
+  final enableMiniplayerParticles = true.obs;
+  final enableMiniplayerParallaxEffect = true.obs;
+  final forceMiniplayerTrackColor = false.obs;
+  final isTrackPlayedSecondsCount = 40.obs;
+  final isTrackPlayedPercentageCount = 40.obs;
+  final waveformTotalBars = 140.obs;
+  final videosMaxCacheInMB = (8 * 1024).obs; // 8GB
+  final audiosMaxCacheInMB = (4 * 1024).obs; // 4GB
+  final imagesMaxCacheInMB = (8 * 32).obs; // 256 MB
+  final hideStatusBarInExpandedMiniplayer = false.obs;
+  final displayFavouriteButtonInNotification = false.obs;
+  final enableSearchCleanup = true.obs;
+  final enableBottomNavBar = true.obs;
+  final displayAudioInfoMiniplayer = false.obs;
+  final showUnknownFieldsInTrackInfoDialog = true.obs;
+  final extractFeatArtistFromTitle = true.obs;
+  final groupArtworksByAlbum = false.obs;
+  final enableM3USync = false.obs;
+  final enableM3USyncStartup = true.obs;
+  final prioritizeEmbeddedLyrics = true.obs;
+  final swipeableDrawer = true.obs;
+  final dismissibleMiniplayer = false.obs;
+  final enableClipboardMonitoring = false.obs;
+  final artworkGestureScale = false.obs;
+  final artworkGestureDoubleTapLRC = true.obs;
+  final previousButtonReplays = false.obs;
+  final refreshOnStartup = false.obs;
+  final alwaysExpandedSearchbar = false.obs;
+  final mixedQueue = false.obs;
+  final RxList<TagField> tagFieldsToEdit = <TagField>[
+    TagField.trackNumber,
+    TagField.year,
+    TagField.title,
+    TagField.artist,
+    TagField.album,
+    TagField.genre,
+    TagField.albumArtist,
+    TagField.composer,
+    TagField.comment,
+    TagField.description,
+    TagField.lyrics,
+  ].obs;
 
-  /// artist and genre variants share one entry, read through [groupSortingOf].
-  late final mediaGroupSorting = _keyMap<MediaType, SortChain<GroupSortType>>(
-    'mediaGroupSorting',
-    _kDefaultGroupSorting,
-    key: MediaType.values.asCodec(),
-    value: const _ObjectCodec(_groupSortingFromJson, _sortingToJson),
-  );
-  late final artistAlbumsSort = _key<GroupSortType?>('artistAlbumsSort', null, codec: GroupSortType.values.asCodec());
-  late final artistAlbumsSortReversed = _key('artistAlbumsSortReversed', false);
-  late final playlistsGroupByTags = _key('playlistsGroupByTags', false);
-  late final ytPlaylistSort = _keyEnum('ytPlaylistSort', GroupSortType.modifiedDate, GroupSortType.values);
-  late final ytPlaylistSortReversed = _key('ytPlaylistSortReversed', true);
-  late final indexMinDurationInSec = _key('indexMinDurationInSec', 5, sync: false);
-  late final indexMinFileSizeInB = _key('indexMinFileSizeInB', 100 * 1024, sync: false);
+  final wakelockMode = WakelockMode.expandedAndVideo.obs;
 
-  /// used while no preset is active, searching reads [trackSearchFilter].
-  late final trackSearchFilterDefault = _keyList(
-    'trackSearchFilter',
-    isKuru
-        ? const [TrackSearchFilter.filename, TrackSearchFilter.title, TrackSearchFilter.artist, TrackSearchFilter.album, TrackSearchFilter.comment, TrackSearchFilter.year]
-        : const [TrackSearchFilter.filename, TrackSearchFilter.title, TrackSearchFilter.artist, TrackSearchFilter.album],
-    item: TrackSearchFilter.values.asCodec(),
-  );
-  late final trackSearchFilterPresets = _keyObject(
-    'trackSearchFilterPresets',
-    const TrackSearchFilterPresets.empty(),
-    NamedPresetsCodec.trackSearchFilter.decode,
-    NamedPresetsCodec.trackSearchFilter.encode,
-  );
-  late final trackSearchListensBoost = _key('trackSearchListensBoost', 2);
+  final localVideoMatchingType = LocalVideoMatchingType.auto.obs;
+  final localVideoMatchingCheckSameDir = false.obs;
 
-  /// the active preset's filters, or [trackSearchFilterDefault].
-  RxBaseCore<List<TrackSearchFilter>> get trackSearchFilter => _activeTrackSearchFilter.filters;
+  final trackPlayMode = TrackPlayMode.searchResults.obs;
 
-  late final _activeTrackSearchFilter = _ActiveTrackSearchFilter(trackSearchFilterDefault, trackSearchFilterPresets);
-  late final playlistSearchFilter = _keyEnumList('playlistSearchFilter_v2', PlaylistSearchFilter.values, PlaylistSearchFilter.values);
-  late final directoriesToScan = _keyList<DirectoryIndex>('directoriesToScan', const [], item: const _DirectoryIndexCodec(), sync: false);
-  late final directoriesToExclude = _keyList<DirectoryIndex>('directoriesToExclude', const [], item: const _DirectoryIndexCodec(), sync: false);
-  late final preventDuplicatedTracks = _key('preventDuplicatedTracks', false, sync: false);
-  late final respectNoMedia = _key('respectNoMedia', false, sync: false);
-  late final defaultBackupLocation = _key<String?>('defaultBackupLocation_v2', null, sync: false);
-  late final autoBackupIntervalDays = _key('autoBackupIntervalDays', isKuru ? 1 : 2);
-  late final defaultFolderStartupLocation = _key<String?>('defaultFolderStartupLocation', kStoragePaths.firstOrNull, sync: false);
-  late final defaultFolderStartupLocationVideos = _key<String?>('defaultFolderStartupLocationVideos', kStoragePaths.firstOrNull, sync: false);
-  late final enableFoldersHierarchy = _key('enableFoldersHierarchy', true);
-  late final enableFoldersHierarchyTracks = _key('enableFoldersHierarchyTracks', true);
-  late final enableFoldersHierarchyVideos = _key('enableFoldersHierarchyVideos', true);
-  late final foldersSkipSingleSubfolder = _key('foldersSkipSingleSubfolder', true);
-  late final displayArtistBeforeTitle = _key('displayArtistBeforeTitle', true);
-  late final heatmapListensView = _key('heatmapListensView', false);
-  late final reverseListensView = _key('reverseListensView', true);
-  late final backupItemslist = _keyEnumList('backupItemslist_v2', AppPathsBackupEnumCategories.everything, AppPathsBackupEnum.values);
-  late final enableVideoPlayback = _key('enableVideoPlayback', true);
-  late final enableLyrics = _key('enableLyrics', false);
-  late final enableSimpleLyricsLine = _key('enableSimpleLyricsLine', false);
-  late final enableSubtitles = _key('enableSubtitles', false);
-  late final subtitlesLanguages = _keyList<String>('subtitlesLanguages', const []);
-  late final lyricsSource = _keyEnum('lyricsSource', LyricsSource.auto, LyricsSource.values);
-  late final lyricsSaveLocation = _keyEnum('lyricsSaveLocation', LyricsSaveLocation.cache, LyricsSaveLocation.values, sync: false);
-  late final lyricsFolders = _keyList<String>('lyricsFolders', const [], sync: false);
-  late final lyricsDeleteWithTrackIn = _keySet<LyricsSaveLocation>('lyricsDeleteWithTrackIn', const {}, item: LyricsSaveLocation.values.asCodec(), sync: false);
-  late final videoPlaybackSource = _keyEnum('videoPlaybackSource', VideoPlaybackSource.auto, VideoPlaybackSource.values);
-  late final youtubeVideoQualities = _keyList<String>('youtubeVideoQualities', const ['480p', '360p', '240p', '144p']);
-  late final animatingThumbnailScaleMultiplier = _key('animatingThumbnailScaleMultiplier', 1.0);
-  late final animatingThumbnailIntensity = _key('animatingThumbnailIntensity', 25);
-  late final animatingThumbnailIntensityLyrics = _key('animatingThumbnailIntensityLyrics', 10);
-  late final animatingThumbnailIntensityMinimized = _key('animatingThumbnailIntensityMinimized', 10);
-  late final animatingThumbnailInversed = _key('animatingThumbnailInversed', false);
-  late final enablePartyModeInMiniplayer = _key('enablePartyModeInMiniplayer', false);
-  late final enablePartyModeColorSwap = _key('enablePartyModeColorSwap', true);
-  late final enableMiniplayerParticles = _key('enableMiniplayerParticles', true);
-  late final miniplayerVisualizers = _keySet<MiniplayerVisualizer>(
-    'miniplayerVisualizers',
-    const {
-      MiniplayerVisualizer.beatRings,
-      MiniplayerVisualizer.reactiveParticles,
-    },
-    item: MiniplayerVisualizer.values.asCodec(),
-  );
-  late final visualizerArtworkColors = _key('visualizerArtworkColors', false);
-  late final effectsBackground = _keyEnum('effectsBackground', EffectTheme.auto, EffectTheme.values, sync: false);
-  late final effectsOverlay = _keyEnum('effectsOverlay', EffectTheme.none, EffectTheme.values, sync: false);
-  late final playerBackground = _keyEnum('playerBackground', PlayerBackground.none, PlayerBackground.values, sync: false);
-  late final playerBackgroundImage = _key<String?>('playerBackgroundImage', null, sync: false);
-  late final playerBackgroundBlur = _key('playerBackgroundBlur_v2', 4, sync: false);
-  late final playerBackgroundDim = _key('playerBackgroundDim_v2', 5, sync: false);
-  late final playerBackgroundVignette = _key('playerBackgroundVignette', true, sync: false);
-  late final playerBackgroundAnimated = _key('playerBackgroundAnimated', true, sync: false);
-  late final playerColorWhenExpanded = _key('playerColorWhenExpanded', true, sync: false);
-  late final lyricsBackground = _keyEnum('lyricsBackground', LyricsBackground.ambientLights, LyricsBackground.values, sync: false);
-  late final lyricsBackgroundAlways = _key('lyricsBackgroundAlways', true, sync: false);
-  late final lyricsVisualizer = _keyEnum('lyricsVisualizer', LyricsVisualizer.none, LyricsVisualizer.values, sync: false);
-  late final appWallpaper = _key<String?>('appWallpaper', null, sync: false);
-  late final appWallpaperBlur = _key('appWallpaperBlur_v2', 4, sync: false);
-  late final appWallpaperDim = _key('appWallpaperDim_v2', 5, sync: false);
-  late final enableMiniplayerParallaxEffect = _key('enableMiniplayerParallaxEffect', true, sync: false);
-  late final forceMiniplayerTrackColor = _key('forceMiniplayerTrackColor', false);
-  late final isTrackPlayedSecondsCount = _key('isTrackPlayedSecondsCount', isKuru ? 25 : 40);
-  late final isTrackPlayedPercentageCount = _key('isTrackPlayedPercentageCount', isKuru ? 25 : 40);
-  late final waveformTotalBars = _key('waveformTotalBars', isDesktop ? 100 : 80, sync: false);
-  late final videosMaxCacheInMB = _key('videosMaxCacheInMB', isDesktop ? 24 * 1024 : (isKuru ? -1 : 8 * 1024), sync: false);
-  late final audiosMaxCacheInMB = _key('audiosMaxCacheInMB', isDesktop ? 12 * 1024 : (isKuru ? -1 : 4 * 1024), sync: false);
-  late final serversMaxCacheInMB = _key('serversMaxCacheInMB', isDesktop ? 12 * 1024 : (isKuru ? -1 : 4 * 1024), sync: false);
-  late final imagesMaxCacheInMB = _key('imagesMaxCacheInMB', isDesktop || isKuru ? 2 * 1024 : 8 * 32, sync: false);
-  late final hideStatusBarInExpandedMiniplayer = _key('hideStatusBarInExpandedMiniplayer', false);
-  static const _kDefaultNotificationButtons = [NotificationButton.previous, NotificationButton.playPause, NotificationButton.next, NotificationButton.stop];
-  late final notificationButtons = _keyList('notificationButtons', _kDefaultNotificationButtons, item: NotificationButton.values.asCodec(), isUnique: true, isNonEmpty: true);
-  late final notificationButtonsPlaylist = _key<String?>('notificationButtonsPlaylist', null);
-  late final notificationButtonsYTPlaylist = _key<String?>('notificationButtonsYTPlaylist', null);
-  late final nowPlayingSeekBackward = _key('nowPlayingSeekBackward', false);
-  late final nowPlayingSeekForward = _key('nowPlayingSeekForward', false);
-  late final enableSearchCleanup = _key('enableSearchCleanup', true);
-  late final enableBottomNavBar = _key('enableBottomNavBar', true);
-  late final displayAudioInfoMiniplayer = _key('displayAudioInfoMiniplayer', false);
-  late final showUnknownFieldsInTrackInfoDialog = _key('showUnknownFieldsInTrackInfoDialog_v2', false);
-  late final extractFeatArtistFromTitle = _key('extractFeatArtistFromTitle', true);
-  late final groupArtworksByAlbum = _key('groupArtworksByAlbum', false, sync: false);
-  late final uniqueArtworkHash = _key('uniqueArtworkHash', false, sync: false);
-  late final enableM3USync = _key('enableM3USync', false, sync: false);
-  late final enableM3USyncStartup = _key('enableM3USyncStartup', true, sync: false);
-  late final importServerPlaylists = _key('importServerPlaylists', true, sync: false);
-  late final reportPlaybackToServers = _key('reportPlaybackToServers', true, sync: false);
-  late final embeddedLyricsPriority = _keyEnum('embeddedLyricsPriority', EmbeddedLyricsPriority.onlyWhenSynced, EmbeddedLyricsPriority.values);
-  late final romanizeLyrics = _key('romanizeLyrics', false);
-  late final romanizeSorting = _key('romanizeSorting', false);
-  late final romanizationDisabledScripts = _keyList('romanizationDisabledScripts', const <RomanizationScript>[], item: RomanizationScript.values.asCodec(), isUnique: true);
-  late final swipeableDrawer = _key('swipeableDrawer', true);
-  late final dismissibleMiniplayer = _key('dismissibleMiniplayer', true);
-  late final enableClipboardMonitoring = _key('enableClipboardMonitoring', false, sync: false);
-  late final artworkGestureDoubleTapLRC = _key('artworkGestureDoubleTapLRC', true);
-  late final previousButtonReplays = _key('previousButtonReplays', false);
-  late final skipButtonsJumpChapters = _key('skipButtonsJumpChapters', false);
-  late final refreshOnStartup = _key('refreshOnStartup', false, sync: false);
-  late final alwaysExpandedSearchbar = _key('alwaysExpandedSearchbar', isKuru ? true : false);
-  late final mixedQueue = _key('mixedQueue', false);
-  late final askBeforeReplacingQueue = _key('askBeforeReplacingQueue', false);
-  late final onExternalFileOpen = _keyEnum('onExternalFileOpen', OnExternalFileOpenAction.replaceQueue, OnExternalFileOpenAction.values);
-  late final bypassRefreshPrompt = _key('bypassRefreshPrompt_v2', false);
-  late final desktopTitlebar = _key('desktopTitlebar', true, sync: false);
-  late final desktopTitlebarType = _keyEnum('desktopTitlebarType', DesktopTitlebarIconsType.auto, DesktopTitlebarIconsType.values, sync: false);
-  late final tagFieldsToEdit = _keyEnumList(
-    'tagFieldsToEdit',
-    isKuru
-        ? const [TagField.trackNumber, TagField.year, TagField.title, TagField.artist, TagField.album, TagField.genre, TagField.comment, TagField.description, TagField.lyrics]
-        : const [
-            TagField.trackNumber, TagField.year, TagField.title, TagField.artist, TagField.album, TagField.genre, //
-            TagField.albumArtist, TagField.composer, TagField.comment, TagField.description, TagField.lyrics, //
-          ],
-    TagField.values,
-  );
+  final mostPlayedTimeRange = MostPlayedTimeRange.allTime.obs;
+  final mostPlayedCustomDateRange = DateRange.dummy().obs;
+  final mostPlayedCustomisStartOfDay = true.obs;
 
-  late final customEQPackage = _key<String?>('customEQPackage', null, sync: false);
-  late final stretchLyricsDuration = _key('stretchLyricsDuration', true);
-  late final visualDelayMS = _key('visualDelayMS', 0);
-  late final lyricsEditorLatencyMS = _key('lyricsEditorLatencyMS', 0, sync: false);
-  late final lyricsEditorFontScale = _key('lyricsEditorFontScale', 1.0, sync: false);
-  late final timeCapsuleYears = _key('timeCapsuleYears', 0);
-
-  late final playlistAddTracksAtBeginning = _key('playlistAddTracksAtBeginning', false);
-  late final playlistAddTracksAtBeginningYT = _key('playlistAddTracksAtBeginningYT', false);
-
-  late final wakelockMode = _keyEnum('wakelockMode', WakelockMode.expandedAndVideo, WakelockMode.values);
-
-  late final localVideoMatchingType = _keyEnum('localVideoMatchingType', LocalVideoMatchingType.auto, LocalVideoMatchingType.values);
-  late final localVideoMatchingCheckSameDir = _key('localVideoMatchingCheckSameDir', false);
-
-  late final trackPlayMode = _keyEnum('trackPlayMode', isKuru ? TrackPlayMode.selectedTrack : TrackPlayMode.searchResults, TrackPlayMode.values);
-
-  late final shuffleExcludeCount = _key('shuffleExcludeCount', 0);
-  late final shuffleExcludeSort = _keyEnum('shuffleExcludeSort', SortType.latestPlayed, SortType.values);
-  late final shuffleExcludeSortReverse = _key('shuffleExcludeSortReverse', false);
-
-  late final mostPlayedTimeRange = _keyEnum('mostPlayedTimeRange', MostPlayedTimeRange.allTime, MostPlayedTimeRange.values);
-  late final mostPlayedCustomDateRange = _keyObject('mostPlayedCustomDateRange_v2', DateRange.dummy(), DateRange.fromJson, (v) => v.toJson());
-  late final mostPlayedCustomisStartOfDay = _key('mostPlayedCustomisStartOfDay', true);
-  late final didRepairHistoryDays = _key('didRepairHistoryDays', false, sync: false);
-
-  late final ytMostPlayedTimeRange = _keyEnum('ytMostPlayedTimeRange', MostPlayedTimeRange.allTime, MostPlayedTimeRange.values);
-  late final ytMostPlayedCustomDateRange = _keyObject('ytMostPlayedCustomDateRange_v2', DateRange.dummy(), DateRange.fromJson, (v) => v.toJson());
-  late final ytMostPlayedCustomisStartOfDay = _key('ytMostPlayedCustomisStartOfDay', true);
-  late final ytDidRepairHistoryDays = _key('ytDidRepairHistoryDays', false, sync: false);
-
-  late final onTrackSwipeLeft = _keyEnum('onTrackSwipeLeft', TrackExecuteActions.playafter, TrackExecuteActions.values);
-  late final onTrackSwipeRight = _keyEnum('onTrackSwipeRight', TrackExecuteActions.openinfo, TrackExecuteActions.values);
-  late final artworkTapAction = _keyEnum('artworkTapAction', TrackExecuteActions.none, TrackExecuteActions.values);
-  late final artworkLongPressAction = _keyEnum('artworkLongPressAction', TrackExecuteActions.none, TrackExecuteActions.values);
-  late final thumbnailTapAction = _keyEnum('thumbnailTapAction', TrackExecuteActions.none, TrackExecuteActions.values);
-  late final thumbnailLongPressAction = _keyEnum('thumbnailLongPressAction', TrackExecuteActions.none, TrackExecuteActions.values);
+  final ytMostPlayedTimeRange = MostPlayedTimeRange.allTime.obs;
+  final ytMostPlayedCustomDateRange = DateRange.dummy().obs;
+  final ytMostPlayedCustomisStartOfDay = true.obs;
 
   /// Track Items
-  late final displayThirdRow = _key('displayThirdRow', true);
-  late final displayThirdItemInEachRow = _key('displayThirdItemInEachRow', false);
-  late final trackTileSeparator = _key('trackTileSeparator', '•');
-  late final trackArtistsDisplaySeparator = _key('trackArtistsDisplaySeparator', '');
-  late final displayFavouriteIconInListTile = _key('displayFavouriteIconInListTile', true);
-  late final gradientTiles = _key('gradientTiles', true);
-  late final preferredSearchType = _keyEnum('preferredSearchType', SearchType.auto, SearchType.values);
-  late final resumeUIEnabled = _key('resumeUIEnabled', true);
-  late final ytStyleButtonSwitcher = _key('ytStyleButtonSwitcher', false);
-  late final keepVideoFrameOnSwitch = _key('keepVideoFrameOnSwitch', false, sync: false);
-  late final scrollbarThumbLabel = _key('scrollbarThumbLabel', false, sync: false);
-  late final scrollbarTrackMode = _keyEnum('scrollbarTrackMode', ScrollbarTrackMode.dragAnywhere, ScrollbarTrackMode.values, sync: false);
-  late final instantThumbGrab = _key('instantThumbGrab', false, sync: false);
-  late final smoothScrolling = _key('smoothScrolling', true, sync: false);
-  late final mediaWaveHaptic = _key('mediaWaveHaptic', false, sync: false);
-  late final backgroundImages = _key('backgroundImages', false, sync: false);
+  final onTrackSwipeLeft = OnTrackTileSwapActions.none.obs;
+  final onTrackSwipeRight = OnTrackTileSwapActions.none.obs;
+  final displayThirdRow = true.obs;
+  final displayThirdItemInEachRow = false.obs;
+  final trackTileSeparator = '•'.obs;
+  final displayFavouriteIconInListTile = true.obs;
+  final editTagsKeepFileDates = true.obs;
+  final downloadFilesWriteUploadDate = false.obs;
+  final downloadFilesKeepCachedVersions = true.obs;
+  final downloadAddAudioToLocalLibrary = true.obs;
+  final downloadAudioOnly = false.obs;
+  final downloadOverrideOldFiles = false.obs;
+  final enablePip = true.obs;
+  final pickColorsFromDeviceWallpaper = false.obs;
+  final onNotificationTapAction = NotificationTapAction.openApp.obs;
+  final performanceMode = PerformanceMode.balanced.obs;
+  final floatingActionButton = FABType.none.obs;
 
-  late final editTagsKeepFileDates = _key('editTagsKeepFileDates', true);
-  late final downloadFilesWriteUploadDate = _key('downloadFilesWriteUploadDate', false);
-  late final downloadFilesKeepCachedVersions = _key('downloadFilesKeepCachedVersions', isKuru ? false : true);
-  late final downloadAddAudioToLocalLibrary = _key('downloadAddAudioToLocalLibrary', true);
-  late final downloadAddToLocalPlaylist = _key('downloadAddToLocalPlaylist', false);
-  late final downloadAudioOnly = _key('downloadAudioOnly', isKuru ? true : false);
-  late final downloadOverrideOldFiles = _key('downloadOverrideOldFiles', false);
-  late final pipContents = _keySet<PipContent>('pipContents', const {PipContent.video}, item: PipContent.values.asCodec(), sync: false);
-  late final pickColorsFromDeviceWallpaper = _key('pickColorsFromDeviceWallpaper', false, sync: false);
-  late final onNotificationTapAction = _keyEnum('onNotificationTapAction', NotificationTapAction.openApp, NotificationTapAction.values);
-  late final performanceMode = _keyEnum('performanceMode', isDesktop ? PerformanceMode.goodLooking : PerformanceMode.balanced, PerformanceMode.values, sync: false);
-  late final floatingActionButton = _keyEnum('floatingActionButton', FABType.search, FABType.values);
-  late final vibrationType = _keyEnum('vibrationType', VibrationType.vibration, VibrationType.values);
+  final trackItem = {
+    TrackTilePosition.row1Item1: TrackTileItem.title,
+    TrackTilePosition.row1Item2: TrackTileItem.none,
+    TrackTilePosition.row1Item3: TrackTileItem.none,
+    TrackTilePosition.row2Item1: TrackTileItem.artists,
+    TrackTilePosition.row2Item2: TrackTileItem.none,
+    TrackTilePosition.row2Item3: TrackTileItem.none,
+    TrackTilePosition.row3Item1: TrackTileItem.album,
+    TrackTilePosition.row3Item2: TrackTileItem.year,
+    TrackTilePosition.row3Item3: TrackTileItem.none,
+    TrackTilePosition.rightItem1: TrackTileItem.duration,
+    TrackTilePosition.rightItem2: TrackTileItem.none,
+  }.obs;
 
-  late final trackItem = _keyMap<TrackTilePosition, TrackTileItem>(
-    'trackItem',
-    const {
+  final queueInsertion = <QueueInsertionType, QueueInsertion>{
+    QueueInsertionType.moreAlbum: const QueueInsertion(numberOfTracks: 10, insertNext: false, sortBy: InsertionSortingType.random),
+    QueueInsertionType.moreArtist: const QueueInsertion(numberOfTracks: 10, insertNext: false, sortBy: InsertionSortingType.random),
+    QueueInsertionType.moreFolder: const QueueInsertion(numberOfTracks: 10, insertNext: false, sortBy: InsertionSortingType.random),
+    QueueInsertionType.random: const QueueInsertion(numberOfTracks: 10, insertNext: false, sortBy: InsertionSortingType.none),
+    QueueInsertionType.listenTimeRange: const QueueInsertion(numberOfTracks: 0, insertNext: true, sortBy: InsertionSortingType.none),
+    QueueInsertionType.mood: const QueueInsertion(numberOfTracks: 20, insertNext: true, sortBy: InsertionSortingType.listenCount),
+    QueueInsertionType.rating: const QueueInsertion(numberOfTracks: 20, insertNext: false, sortBy: InsertionSortingType.rating),
+    QueueInsertionType.sameReleaseDate: const QueueInsertion(numberOfTracks: 30, insertNext: true, sortBy: InsertionSortingType.listenCount),
+    QueueInsertionType.algorithm: const QueueInsertion(numberOfTracks: 20, insertNext: true, sortBy: InsertionSortingType.none),
+    QueueInsertionType.mix: const QueueInsertion(numberOfTracks: 0, insertNext: true, sortBy: InsertionSortingType.none),
+  }.obs;
+
+  final homePageItems = <HomePageItems>[
+    HomePageItems.mixes,
+    HomePageItems.recentListens,
+    HomePageItems.topRecentListens,
+    HomePageItems.lostMemories,
+    HomePageItems.recentlyAdded,
+    HomePageItems.recentAlbums,
+    HomePageItems.recentArtists,
+  ].obso;
+
+  final activeArtistType = MediaType.artist.obs;
+
+  final activeSearchMediaTypes = <MediaType>[
+    MediaType.track,
+    MediaType.album,
+    MediaType.artist,
+  ].obs;
+
+  final albumIdentifiers = <AlbumIdentifier>[
+    AlbumIdentifier.albumName,
+  ].obs;
+
+  final mediaItemsTrackSorting = <MediaType, List<SortType>>{
+    MediaType.album: [SortType.trackNo, SortType.year, SortType.title],
+    MediaType.artist: [SortType.year, SortType.title],
+    MediaType.genre: [SortType.year, SortType.title],
+    MediaType.folder: [SortType.filename],
+    MediaType.folderVideo: [SortType.filename],
+  }.obs;
+
+  final mediaItemsTrackSortingReverse = <MediaType, bool>{
+    MediaType.album: false,
+    MediaType.artist: false,
+    MediaType.genre: false,
+    MediaType.folder: false,
+    MediaType.folderVideo: false,
+  }.obs;
+
+  double fontScaleLRC = 1.0;
+  double fontScaleLRCFull = 1.0;
+
+  bool canAskForBatteryOptimizations = true;
+  bool didSupportNamida = false;
+
+  @override
+  void applyKuruSettings() {
+    floatingActionButton.value = FABType.search;
+    borderRadiusMultiplier.value = 0.9;
+    fontScaleFactor.value = 0.85;
+    artworkCacheHeightMultiplier.value = 1.2;
+    trackThumbnailSizeinList.value = 90.0;
+    trackListTileHeight.value = 60.0;
+    forceSquaredTrackThumbnail.value = false;
+    dateTimeFormat.value = '[dd.MM.yyyy]';
+    trackArtistsSeparatorsBlacklist.value = <String>['T & Sugah', 'Miles & Miles'];
+    tracksSort.value = SortType.firstListen;
+    tracksSortSearch.value = SortType.mostPlayed;
+    tracksSortSearchReversed.value = true;
+    tracksSortSearchIsAuto.value = false;
+    albumSort.value = GroupSortType.numberOfTracks;
+    albumSortReversed.value = true;
+    artistSort.value = GroupSortType.numberOfTracks;
+    artistSortReversed.value = true;
+    trackSearchFilter.value = [
+      TrackSearchFilter.filename,
+      TrackSearchFilter.title,
+      TrackSearchFilter.artist,
+      TrackSearchFilter.album,
+      TrackSearchFilter.comment,
+      TrackSearchFilter.year,
+    ];
+    autoBackupIntervalDays.value = 1;
+    isTrackPlayedSecondsCount.value = 25;
+    isTrackPlayedPercentageCount.value = 25;
+    waveformTotalBars.value = 111;
+    videosMaxCacheInMB.value = -1;
+    audiosMaxCacheInMB.value = -1;
+    imagesMaxCacheInMB.value = (2 * 1024); // 2GB
+    showUnknownFieldsInTrackInfoDialog.value = false;
+    dismissibleMiniplayer.value = true;
+    alwaysExpandedSearchbar.value = true;
+    tagFieldsToEdit.value = <TagField>[
+      TagField.trackNumber,
+      TagField.year,
+      TagField.title,
+      TagField.artist,
+      TagField.album,
+      TagField.genre,
+      TagField.comment,
+      TagField.description,
+      TagField.lyrics,
+    ];
+    trackPlayMode.value = TrackPlayMode.selectedTrack;
+    onTrackSwipeLeft.value = OnTrackTileSwapActions.playafter;
+    downloadFilesKeepCachedVersions.value = false;
+    downloadAudioOnly.value = true;
+    trackItem.value = {
       TrackTilePosition.row1Item1: TrackTileItem.title,
       TrackTilePosition.row1Item2: TrackTileItem.none,
       TrackTilePosition.row1Item3: TrackTileItem.none,
@@ -419,563 +359,855 @@ class _SettingsController extends _SettingsKeysWriter {
       TrackTilePosition.row2Item2: TrackTileItem.none,
       TrackTilePosition.row2Item3: TrackTileItem.none,
       TrackTilePosition.row3Item1: TrackTileItem.album,
-      TrackTilePosition.row3Item2: isKuru ? TrackTileItem.firstListenDate : TrackTileItem.year,
+      TrackTilePosition.row3Item2: TrackTileItem.firstListenDate,
       TrackTilePosition.row3Item3: TrackTileItem.none,
       TrackTilePosition.rightItem1: TrackTileItem.duration,
       TrackTilePosition.rightItem2: TrackTileItem.none,
-    },
-    key: TrackTilePosition.values.asCodec(),
-    value: TrackTileItem.values.asCodec(),
-  );
-
-  late final queueInsertion = _keyMap<QueueInsertionType, QueueInsertion>(
-    'queueInsertion',
-    const {
-      QueueInsertionType.moreAlbum: QueueInsertion(numberOfTracks: 10, insertNext: false, shuffle: true),
-      QueueInsertionType.moreArtist: QueueInsertion(numberOfTracks: 10, insertNext: false, shuffle: true),
-      QueueInsertionType.moreFolder: QueueInsertion(numberOfTracks: 10, insertNext: false, shuffle: true),
-      QueueInsertionType.random: QueueInsertion(numberOfTracks: 10, insertNext: false),
-      QueueInsertionType.listenTimeRange: QueueInsertion(numberOfTracks: 0, insertNext: true),
-      QueueInsertionType.mood: QueueInsertion(numberOfTracks: 20, insertNext: true, sorting: SortChain([SortEntry(SortType.mostPlayed)])),
-      QueueInsertionType.rating: QueueInsertion(numberOfTracks: 20, insertNext: false, sorting: SortChain([SortEntry(SortType.rating)], reverse: true)),
-      QueueInsertionType.sameReleaseDate: QueueInsertion(numberOfTracks: 30, insertNext: true, sorting: SortChain([SortEntry(SortType.mostPlayed)])),
-      QueueInsertionType.algorithm: QueueInsertion(numberOfTracks: 20, insertNext: true),
-      QueueInsertionType.algorithmDiscoverDate: QueueInsertion(numberOfTracks: 20, insertNext: true),
-      QueueInsertionType.algorithmTimeRange: QueueInsertion(numberOfTracks: 20, insertNext: true),
-      QueueInsertionType.similar: QueueInsertion(numberOfTracks: 20, insertNext: true, similarSources: SimilarTracksSource.values),
-      QueueInsertionType.mix: QueueInsertion(numberOfTracks: 0, insertNext: true),
-      QueueInsertionType.advancedPlay: QueueInsertion(numberOfTracks: 0, insertNext: false),
-      QueueInsertionType.advancedShuffle: QueueInsertion(numberOfTracks: 0, insertNext: false, shuffle: true),
-    },
-    key: QueueInsertionType.values.asCodec(),
-    value: _ObjectCodec(QueueInsertion.fromJson, (v) => v.toJson()),
-  );
-
-  late final homePageItems = _keyEnumList(
-    'homePageItems',
-    const [
-      HomePageItems.mixes, HomePageItems.recentListens, HomePageItems.topRecentListens, HomePageItems.lostMemories, //
-      HomePageItems.recentQueues, HomePageItems.recentlyAdded, HomePageItems.recentAlbums, HomePageItems.recentArtists,
-      HomePageItems.pinned,
-    ],
-    HomePageItems.values,
-    item: const _EnumCodec(HomePageItems.values, fromName: HomePageItems.fromName),
-  );
-
-  late final activeArtistType = _keyEnum('activeArtistType', MediaType.artist, MediaType.values);
-
-  late final activeGenreType = _keyEnum('activeGenreType', MediaType.genre, MediaType.values);
-
-  late final activeSearchMediaTypes = _keyList(
-    'activeSearchMediaTypes',
-    isKuru ? const [MediaType.track, MediaType.album, MediaType.artist, MediaType.folderMusic, MediaType.folderVideo] : const [MediaType.track, MediaType.album, MediaType.artist],
-    item: MediaType.values.asCodec(),
-  );
-
-  late final albumIdentifiers = _keyList(
-    'albumIdentifiers',
-    const [AlbumIdentifier.albumName, AlbumIdentifier.albumArtist],
-    item: AlbumIdentifier.values.asCodec(),
-  );
-
-  static const _kDefaultTracksSorting = isKuru ? [SortType.firstListen, SortType.title] : [SortType.title, SortType.year, SortType.album];
-
-  static final _kDefaultTrackSorting = <MediaType, SortChain<SortType>>{
-    MediaType.track: SortChain.of(_kDefaultTracksSorting),
-    MediaType.album: SortChain.of(const [SortType.discNo, SortType.trackNo, SortType.year, SortType.title]),
-    MediaType.artist: SortChain.of(const [SortType.year, SortType.title]),
-    MediaType.albumArtist: SortChain.of(const [SortType.year, SortType.title]),
-    MediaType.composer: SortChain.of(const [SortType.year, SortType.title]),
-    MediaType.genre: SortChain.of(const [SortType.year, SortType.title]),
-    MediaType.style: SortChain.of(const [SortType.year, SortType.title]),
-    MediaType.language: SortChain.of(const [SortType.year, SortType.title]),
-    MediaType.mood: SortChain.of(const [SortType.title]),
-    MediaType.tag: SortChain.of(const [SortType.title]),
-    MediaType.rating: SortChain.of(const [SortType.title]),
-    MediaType.folder: SortChain.of(const [SortType.filename]),
-    MediaType.folderMusic: SortChain.of(const [SortType.filename]),
-    MediaType.folderVideo: SortChain.of(const [SortType.filename]),
-  };
-
-  /// used while no preset is active, sorting reads [mediaItemsTrackSorting].
-  late final mediaItemsTrackSortingDefault = _keyMap<MediaType, SortChain<SortType>>(
-    'mediaItemsTrackSorting_v2',
-    _kDefaultTrackSorting,
-    key: MediaType.values.asCodec(),
-    value: const _ObjectCodec(_trackSortingFromJson, _sortingToJson),
-  );
-
-  late final mediaItemsTrackSortingPresets = _keyMap<MediaType, TrackSortPresets>(
-    'mediaItemsTrackSortingPresets_v2',
-    const {},
-    key: MediaType.values.asCodec(),
-    value: _ObjectCodec(NamedPresetsCodec.trackSorting.decode, NamedPresetsCodec.trackSorting.encode),
-  );
-
-  /// [mediaItemsTrackSortingDefault] with each type's active preset applied.
-  RxBaseCore<Map<MediaType, SortChain<SortType>>> get mediaItemsTrackSorting => _activeTrackSorting.sorting;
-
-  late final _activeTrackSorting = _ActiveTrackSorting(mediaItemsTrackSortingDefault, mediaItemsTrackSortingPresets);
-
-  static SortChain<SortType> _trackSortingFromJson(Map<String, dynamic> json) => SortChain.fromMap(json, SortType.values);
-
-  /// groups always sort by something, an empty chain falls back to the default.
-  static SortChain<GroupSortType>? _groupSortingFromJson(Map<String, dynamic> json) {
-    final sorting = SortChain.fromMap(json, GroupSortType.values);
-    return sorting.isEmpty ? null : sorting;
+    };
+    activeSearchMediaTypes.value = <MediaType>[
+      MediaType.track,
+      MediaType.album,
+      MediaType.artist,
+      MediaType.folder,
+    ];
   }
 
-  static Object? _sortingToJson(SortChain sorting) => sorting.toJson();
+  void prepareSettingsFile() {
+    final json = prepareSettingsFile_();
+    if (json is! Map) return;
 
-  late final imageSourceAlbum = _keyList('imageSourceAlbum', const [LibraryImageSource.lastfm, LibraryImageSource.local], item: LibraryImageSource.values.asCodec());
-  late final imageSourceArtist = _keyList('imageSourceArtist', const [LibraryImageSource.lastfm, LibraryImageSource.local], item: LibraryImageSource.values.asCodec());
+    try {
+      /// Assigning Values
+      selectedLanguage.value = NamidaLanguage.fromJson(json['selectedLanguage']);
+      themeMode.value = ThemeMode.values.getEnum(json['themeMode']) ?? themeMode.value;
+      pitchBlack.value = json['pitchBlack'] ?? pitchBlack.value;
+      autoColor.value = json['autoColor'] ?? autoColor.value;
+      animatedTheme.value = json['animatedTheme'] ?? animatedTheme.value;
+      staticColor.value = json['staticColor'] ?? staticColor.value;
+      staticColorDark.value = json['staticColorDark'] ?? staticColorDark.value;
+      final libraryListFromStorage = json['libraryTabs'];
+      if (libraryListFromStorage is List) libraryTabs.value = libraryListFromStorage.map((e) => LibraryTab.values.getEnum(e)).toListy();
 
-  late final ignoreCommonPrefixForTypes = _keyList('ignoreCommonPrefixForTypes', const <TrackSearchFilter>[], item: TrackSearchFilter.values.asCodec());
-  late final commonPrefixes = _keyList<String>('commonPrefixes', const ['the ', 'a ', 'an ']);
-  late final ignoreLeadingSymbols = _key('ignoreLeadingSymbols', true);
+      final homePageItemsFromStorage = json['homePageItems'];
+      if (homePageItemsFromStorage is List) homePageItems.value = homePageItemsFromStorage.map((e) => HomePageItems.values.getEnum(e)).toListy();
 
-  late final fontScaleLRC = _key('fontScaleLRC', 1.0);
-  late final fontScaleLRCFull = _key<double?>('fontScaleLRCFull', null);
-  late final fontScaleLRCWidescreen = _key('fontScaleLRCWidescreen', 1.6);
+      activeArtistType.value = MediaType.values.getEnum(json['activeArtistType']) ?? activeArtistType.value;
 
-  static const _kDefaultLyricsEffects = [
-    LyricsEffect.focalScale, LyricsEffect.depthBlur, LyricsEffect.springPop, LyricsEffect.interludeDots, LyricsEffect.seekGlide, //
-    LyricsEffect.accentTint, LyricsEffect.glow, LyricsEffect.wordBump, LyricsEffect.shimmer, LyricsEffect.feather, //
-  ];
-  static const _kDefaultLyricsEffectsLine = [LyricsEffect.accentTint, LyricsEffect.glow, LyricsEffect.shimmer, LyricsEffect.feather];
-  late final lyricsEffectsLine = _keyEnumList('lyricsEffectsLine', _kDefaultLyricsEffectsLine, LyricsEffect.karaokeEffects);
-  late final lyricsEffectsNormal = _keyEnumList('lyricsEffectsNormal', _kDefaultLyricsEffects, LyricsEffect.values);
-  late final lyricsEffectsExpanded = _keyEnumList('lyricsEffectsExpanded', _kDefaultLyricsEffects, LyricsEffect.values);
+      final activeSearchMediaTypesFromStorage = json['activeSearchMediaTypes'];
+      if (activeSearchMediaTypesFromStorage is List) activeSearchMediaTypes.value = activeSearchMediaTypesFromStorage.map((e) => MediaType.values.getEnum(e)).toListy();
 
-  late final canAskForBatteryOptimizations = _key('canAskForBatteryOptimizations', true, sync: false);
+      final albumIdentifiersFromStorage = json['albumIdentifiers'];
+      if (albumIdentifiersFromStorage is List) albumIdentifiers.value = albumIdentifiersFromStorage.map((e) => AlbumIdentifier.values.getEnum(e)).toListy();
 
-  /// queue published to media browser clients (android auto, wear).
-  late final mediaBrowserQueue = _key('mediaBrowserQueue', true, sync: false);
-  late final nowPlayingBroadcast = _key('nowPlayingBroadcast', false, sync: false);
-  late final discordPresence = _key('discordPresence', false, sync: false);
-  late final webhookUrl = _key('webhookUrl', '', sync: false);
-  late final webhookEvents = _keySet<WebhookEvent>('webhookEvents', _kDefaultWebhookEvents, item: WebhookEvent.values.asCodec(), sync: false);
-  late final lyricsIntegrations = _keySet<LyricsIntegration>('lyricsIntegrations', const {}, item: LyricsIntegration.values.asCodec(), sync: false);
-  late final proxyUrl = _key('proxyUrl', '', sync: false);
+      borderRadiusMultiplier.value = json['borderRadiusMultiplier'] ?? borderRadiusMultiplier.value;
+      fontScaleFactor.value = json['fontScaleFactor'] ?? fontScaleFactor.value;
+      artworkCacheHeightMultiplier.value = json['artworkCacheHeightMultiplier'] ?? artworkCacheHeightMultiplier.value;
+      trackThumbnailSizeinList.value = json['trackThumbnailSizeinList'] ?? trackThumbnailSizeinList.value;
+      trackListTileHeight.value = json['trackListTileHeight'] ?? trackListTileHeight.value;
+      albumThumbnailSizeinList.value = json['albumThumbnailSizeinList'] ?? albumThumbnailSizeinList.value;
+      albumListTileHeight.value = json['albumListTileHeight'] ?? albumListTileHeight.value;
 
-  static const _kDefaultWebhookEvents = {WebhookEvent.trackChanged, WebhookEvent.play, WebhookEvent.pause, WebhookEvent.favouriteChanged};
+      useMediaStore.value = json['useMediaStore'] ?? useMediaStore.value;
+      includeVideos.value = json['includeVideos'] ?? includeVideos.value;
+      displayTrackNumberinAlbumPage.value = json['displayTrackNumberinAlbumPage'] ?? displayTrackNumberinAlbumPage.value;
+      albumCardTopRightDate.value = json['albumCardTopRightDate'] ?? albumCardTopRightDate.value;
+      forceSquaredTrackThumbnail.value = json['forceSquaredTrackThumbnail'] ?? forceSquaredTrackThumbnail.value;
+      forceSquaredAlbumThumbnail.value = json['forceSquaredAlbumThumbnail'] ?? forceSquaredAlbumThumbnail.value;
+      useAlbumStaggeredGridView.value = json['useAlbumStaggeredGridView'] ?? useAlbumStaggeredGridView.value;
+      useSettingCollapsedTiles.value = json['useSettingCollapsedTiles'] ?? useSettingCollapsedTiles.value;
+      albumGridCount.value = json['albumGridCount'] ?? albumGridCount.value;
+      artistGridCount.value = json['artistGridCount'] ?? artistGridCount.value;
+      genreGridCount.value = json['genreGridCount'] ?? genreGridCount.value;
+      playlistGridCount.value = json['playlistGridCount'] ?? playlistGridCount.value;
+      enableBlurEffect.value = json['enableBlurEffect'] ?? enableBlurEffect.value;
+      enableGlowEffect.value = json['enableGlowEffect'] ?? enableGlowEffect.value;
+      hourFormat12.value = json['hourFormat12'] ?? hourFormat12.value;
+      dateTimeFormat.value = json['dateTimeFormat'] ?? dateTimeFormat.value;
 
-  bool didSupportNamida = false;
-  late final eggs = _keyObject<EggsData>('eggs', const EggsData(), EggsData.fromJson, (v) => v.toJson());
+      if (json['trackArtistsSeparators'] is List) trackArtistsSeparators.value = (json['trackArtistsSeparators'] as List).cast<String>();
+      if (json['trackGenresSeparators'] is List) trackGenresSeparators.value = (json['trackGenresSeparators'] as List).cast<String>();
+      if (json['trackArtistsSeparatorsBlacklist'] is List) trackArtistsSeparatorsBlacklist.value = (json['trackArtistsSeparatorsBlacklist'] as List).cast<String>();
+      if (json['trackGenresSeparatorsBlacklist'] is List) trackGenresSeparatorsBlacklist.value = (json['trackGenresSeparatorsBlacklist'] as List).cast<String>();
+      tracksSort.value = SortType.values.getEnum(json['tracksSort']) ?? tracksSort.value;
+      tracksSortReversed.value = json['tracksSortReversed'] ?? tracksSortReversed.value;
+      tracksSortSearch.value = SortType.values.getEnum(json['tracksSortSearch']) ?? tracksSortSearch.value;
+      tracksSortSearchReversed.value = json['tracksSortSearchReversed'] ?? tracksSortSearchReversed.value;
+      tracksSortSearchIsAuto.value = json['tracksSortSearchIsAuto'] ?? tracksSortSearchIsAuto.value;
+      albumSort.value = GroupSortType.values.getEnum(json['albumSort']) ?? albumSort.value;
+      albumSortReversed.value = json['albumSortReversed'] ?? albumSortReversed.value;
+      artistSort.value = GroupSortType.values.getEnum(json['artistSort']) ?? artistSort.value;
+      artistSortReversed.value = json['artistSortReversed'] ?? artistSortReversed.value;
+      genreSort.value = GroupSortType.values.getEnum(json['genreSort']) ?? genreSort.value;
+      genreSortReversed.value = json['genreSortReversed'] ?? genreSortReversed.value;
+      playlistSort.value = GroupSortType.values.getEnum(json['playlistSort']) ?? playlistSort.value;
+      playlistSortReversed.value = json['playlistSortReversed'] ?? playlistSortReversed.value;
+      ytPlaylistSort.value = GroupSortType.values.getEnum(json['ytPlaylistSort']) ?? ytPlaylistSort.value;
+      ytPlaylistSortReversed.value = json['ytPlaylistSortReversed'] ?? ytPlaylistSortReversed.value;
+      indexMinDurationInSec.value = json['indexMinDurationInSec'] ?? indexMinDurationInSec.value;
+      indexMinFileSizeInB.value = json['indexMinFileSizeInB'] ?? indexMinFileSizeInB.value;
 
-  @override
-  void _migrateLegacy() {
-    _migrateKey('selectedLanguage', 'language', (json) {
-      if (_raw['language'] != null || json is! Map<String, dynamic>) return null;
-      // -- apply previous language only if it wasn't english, since this was the default
-      // -- cuz null just falls back to device language or english now
       try {
-        return NamidaLanguage.fromJson(json).codeOnly == 'en' ? null : json;
-      } catch (_) {
-        return null;
-      }
-    });
-    _migrateKey('staticColor', 'staticColor_v2', (json) => _raw['staticColor_v2'] == null && json != kMainColorLightOldValue ? json : null);
-    _migrateKey('staticColorDark', 'staticColorDark_v2', (json) => _raw['staticColorDark_v2'] == null && json != kMainColorDarkOldValue ? json : null);
-    // -- keys the old loader had already reset by only reading their `_v2` twin
-    _dropKey('useMediaStore');
-    _dropKey('tracksSortSearchIsAuto');
-    _dropKey('showUnknownFieldsInTrackInfoDialog');
-    _dropKey('defaultBackupLocation');
-    _dropKey('backupItemslist');
-    _legacyWindowBounds = const _RectCodec().decode(_dropKey('windowBounds'));
-    _dropKey('advancedPlaySorts');
-    _dropKey('advancedPlaySortReverse');
-    _dropKey('advancedPlayMinimums');
+        // -- backward compability, since the previous type was String
+        final trackSearchFilterInStorage = json['trackSearchFilter'];
+        if (trackSearchFilterInStorage is List) {
+          trackSearchFilter.value = trackSearchFilterInStorage.map((e) => TrackSearchFilter.values.getEnum(e)).toListy();
+        }
+      } catch (_) {}
 
-    final tracksSort = _dropKey('tracksSort');
-    if (tracksSort is String) {
-      final Map sorting = _raw['mediaItemsTrackSorting'] ??= <String, dynamic>{
-        MediaType.track.name: <dynamic>[for (final sort in _kDefaultTracksSorting) sort.name],
+      if (json['playlistSearchFilter'] is List) playlistSearchFilter.value = (json['playlistSearchFilter'] as List).cast<String>();
+      if (json['directoriesToScan'] is List) directoriesToScan.value = (json['directoriesToScan'] as List).cast<String>();
+      if (json['directoriesToExclude'] is List) directoriesToExclude.value = (json['directoriesToExclude'] as List).cast<String>();
+      preventDuplicatedTracks.value = json['preventDuplicatedTracks'] ?? preventDuplicatedTracks.value;
+      respectNoMedia.value = json['respectNoMedia'] ?? respectNoMedia.value;
+      defaultBackupLocation.value = json['defaultBackupLocation'] ?? defaultBackupLocation.value;
+      autoBackupIntervalDays.value = json['autoBackupIntervalDays'] ?? autoBackupIntervalDays.value;
+      defaultFolderStartupLocation.value = json['defaultFolderStartupLocation'] ?? defaultFolderStartupLocation.value;
+      defaultFolderStartupLocationVideos.value = json['defaultFolderStartupLocationVideos'] ?? defaultFolderStartupLocationVideos.value;
+
+      enableFoldersHierarchy.value = json['enableFoldersHierarchy'] ?? enableFoldersHierarchy.value;
+      enableFoldersHierarchyVideos.value = json['enableFoldersHierarchyVideos'] ?? enableFoldersHierarchyVideos.value;
+      displayArtistBeforeTitle.value = json['displayArtistBeforeTitle'] ?? displayArtistBeforeTitle.value;
+      heatmapListensView.value = json['heatmapListensView'] ?? heatmapListensView.value;
+      if (json['backupItemslist'] is List) backupItemslist.value = (json['backupItemslist'] as List).cast<String>();
+      enableVideoPlayback.value = json['enableVideoPlayback'] ?? enableVideoPlayback.value;
+      enableLyrics.value = json['enableLyrics'] ?? enableLyrics.value;
+      lyricsSource.value = LyricsSource.values.getEnum(json['lyricsSource']) ?? lyricsSource.value;
+      videoPlaybackSource.value = VideoPlaybackSource.values.getEnum(json['videoPlaybackSource']) ?? videoPlaybackSource.value;
+      if (json['youtubeVideoQualities'] is List) youtubeVideoQualities.value = (json['youtubeVideoQualities'] as List).cast<String>();
+
+      animatingThumbnailScaleMultiplier.value = json['animatingThumbnailScaleMultiplier'] ?? animatingThumbnailScaleMultiplier.value;
+      animatingThumbnailIntensity.value = json['animatingThumbnailIntensity'] ?? animatingThumbnailIntensity.value;
+      animatingThumbnailInversed.value = json['animatingThumbnailInversed'] ?? animatingThumbnailInversed.value;
+      enablePartyModeInMiniplayer.value = json['enablePartyModeInMiniplayer'] ?? enablePartyModeInMiniplayer.value;
+      enablePartyModeColorSwap.value = json['enablePartyModeColorSwap'] ?? enablePartyModeColorSwap.value;
+      enableMiniplayerParticles.value = json['enableMiniplayerParticles'] ?? enableMiniplayerParticles.value;
+      enableMiniplayerParallaxEffect.value = json['enableMiniplayerParallaxEffect'] ?? enableMiniplayerParallaxEffect.value;
+      forceMiniplayerTrackColor.value = json['forceMiniplayerTrackColor'] ?? forceMiniplayerTrackColor.value;
+      isTrackPlayedSecondsCount.value = json['isTrackPlayedSecondsCount'] ?? isTrackPlayedSecondsCount.value;
+      isTrackPlayedPercentageCount.value = json['isTrackPlayedPercentageCount'] ?? isTrackPlayedPercentageCount.value;
+      waveformTotalBars.value = json['waveformTotalBars'] ?? waveformTotalBars.value;
+      videosMaxCacheInMB.value = json['videosMaxCacheInMB'] ?? videosMaxCacheInMB.value;
+      audiosMaxCacheInMB.value = json['audiosMaxCacheInMB'] ?? audiosMaxCacheInMB.value;
+      imagesMaxCacheInMB.value = json['imagesMaxCacheInMB'] ?? imagesMaxCacheInMB.value;
+      hideStatusBarInExpandedMiniplayer.value = json['hideStatusBarInExpandedMiniplayer'] ?? hideStatusBarInExpandedMiniplayer.value;
+      displayFavouriteButtonInNotification.value = json['displayFavouriteButtonInNotification'] ?? displayFavouriteButtonInNotification.value;
+      enableSearchCleanup.value = json['enableSearchCleanup'] ?? enableSearchCleanup.value;
+      enableBottomNavBar.value = json['enableBottomNavBar'] ?? enableBottomNavBar.value;
+      displayAudioInfoMiniplayer.value = json['displayAudioInfoMiniplayer'] ?? displayAudioInfoMiniplayer.value;
+      showUnknownFieldsInTrackInfoDialog.value = json['showUnknownFieldsInTrackInfoDialog'] ?? showUnknownFieldsInTrackInfoDialog.value;
+      extractFeatArtistFromTitle.value = json['extractFeatArtistFromTitle'] ?? extractFeatArtistFromTitle.value;
+      groupArtworksByAlbum.value = json['groupArtworksByAlbum'] ?? groupArtworksByAlbum.value;
+      enableM3USync.value = json['enableM3USync'] ?? enableM3USync.value;
+      enableM3USyncStartup.value = json['enableM3USyncStartup'] ?? enableM3USyncStartup.value;
+      prioritizeEmbeddedLyrics.value = json['prioritizeEmbeddedLyrics'] ?? prioritizeEmbeddedLyrics.value;
+      swipeableDrawer.value = json['swipeableDrawer'] ?? swipeableDrawer.value;
+      dismissibleMiniplayer.value = json['dismissibleMiniplayer'] ?? dismissibleMiniplayer.value;
+      enableClipboardMonitoring.value = json['enableClipboardMonitoring'] ?? enableClipboardMonitoring.value;
+      artworkGestureScale.value = json['artworkGestureScale'] ?? artworkGestureScale.value;
+      artworkGestureDoubleTapLRC.value = json['artworkGestureDoubleTapLRC'] ?? artworkGestureDoubleTapLRC.value;
+      previousButtonReplays.value = json['previousButtonReplays'] ?? previousButtonReplays.value;
+      refreshOnStartup.value = json['refreshOnStartup'] ?? refreshOnStartup.value;
+      alwaysExpandedSearchbar.value = json['alwaysExpandedSearchbar'] ?? alwaysExpandedSearchbar.value;
+      mixedQueue.value = json['mixedQueue'] ?? mixedQueue.value;
+
+      final tagFieldsToEditStorage = json['tagFieldsToEdit'];
+      if (tagFieldsToEditStorage is List) {
+        tagFieldsToEdit.value = tagFieldsToEditStorage.map((e) => TagField.values.getEnum(e as String)).toListy<TagField>();
+      }
+
+      wakelockMode.value = WakelockMode.values.getEnum(json['wakelockMode']) ?? wakelockMode.value;
+
+      localVideoMatchingType.value = LocalVideoMatchingType.values.getEnum(json['localVideoMatchingType']) ?? localVideoMatchingType.value;
+      localVideoMatchingCheckSameDir.value = json['localVideoMatchingCheckSameDir'] ?? localVideoMatchingCheckSameDir.value;
+
+      trackPlayMode.value = TrackPlayMode.values.getEnum(json['trackPlayMode']) ?? trackPlayMode.value;
+
+      mostPlayedTimeRange.value = MostPlayedTimeRange.values.getEnum(json['mostPlayedTimeRange']) ?? mostPlayedTimeRange.value;
+      mostPlayedCustomDateRange.value = json['mostPlayedCustomDateRange'] != null ? DateRange.fromJson(json['mostPlayedCustomDateRange']) : mostPlayedCustomDateRange.value;
+      mostPlayedCustomisStartOfDay.value = json['mostPlayedCustomisStartOfDay'] ?? mostPlayedCustomisStartOfDay.value;
+
+      ytMostPlayedTimeRange.value = MostPlayedTimeRange.values.getEnum(json['ytMostPlayedTimeRange']) ?? ytMostPlayedTimeRange.value;
+      ytMostPlayedCustomDateRange.value = json['ytMostPlayedCustomDateRange'] != null ? DateRange.fromJson(json['ytMostPlayedCustomDateRange']) : ytMostPlayedCustomDateRange.value;
+      ytMostPlayedCustomisStartOfDay.value = json['ytMostPlayedCustomisStartOfDay'] ?? ytMostPlayedCustomisStartOfDay.value;
+
+      /// Track Items
+      onTrackSwipeLeft.value = OnTrackTileSwapActions.values.getEnum(json['onTrackSwipeLeft']) ?? onTrackSwipeLeft.value;
+      onTrackSwipeRight.value = OnTrackTileSwapActions.values.getEnum(json['onTrackSwipeRight']) ?? onTrackSwipeRight.value;
+      displayThirdRow.value = json['displayThirdRow'] ?? displayThirdRow.value;
+      displayThirdItemInEachRow.value = json['displayThirdItemInEachRow'] ?? displayThirdItemInEachRow.value;
+      trackTileSeparator.value = json['trackTileSeparator'] ?? trackTileSeparator.value;
+      displayFavouriteIconInListTile.value = json['displayFavouriteIconInListTile'] ?? displayFavouriteIconInListTile.value;
+      editTagsKeepFileDates.value = json['editTagsKeepFileDates'] ?? editTagsKeepFileDates.value;
+      downloadFilesWriteUploadDate.value = json['downloadFilesWriteUploadDate'] ?? downloadFilesWriteUploadDate.value;
+      downloadFilesKeepCachedVersions.value = json['downloadFilesKeepCachedVersions'] ?? downloadFilesKeepCachedVersions.value;
+      downloadAddAudioToLocalLibrary.value = json['downloadAddAudioToLocalLibrary'] ?? downloadAddAudioToLocalLibrary.value;
+      downloadAudioOnly.value = json['downloadAudioOnly'] ?? downloadAudioOnly.value;
+      downloadOverrideOldFiles.value = json['downloadOverrideOldFiles'] ?? downloadOverrideOldFiles.value;
+      enablePip.value = json['enablePip'] ?? enablePip.value;
+      pickColorsFromDeviceWallpaper.value = json['pickColorsFromDeviceWallpaper'] ?? pickColorsFromDeviceWallpaper.value;
+      onNotificationTapAction.value = NotificationTapAction.values.getEnum(json['onNotificationTapAction']) ?? onNotificationTapAction.value;
+      performanceMode.value = PerformanceMode.values.getEnum(json['performanceMode']) ?? performanceMode.value;
+      floatingActionButton.value = FABType.values.getEnum(json['floatingActionButton']) ?? floatingActionButton.value;
+
+      trackItem.value = getEnumMap_(
+            json['trackItem'],
+            TrackTilePosition.values,
+            TrackTilePosition.rightItem3,
+            TrackTileItem.values,
+            TrackTileItem.none,
+          ) ??
+          trackItem.value.map((key, value) => MapEntry(key, value));
+
+      queueInsertion.value = ((json["queueInsertion"] as Map?)?.map(
+            (key, value) => MapEntry(QueueInsertionType.values.getEnum(key) ?? QueueInsertionType.moreAlbum, QueueInsertion.fromJson(value)),
+          )) ??
+          queueInsertion.value.map((key, value) => MapEntry(key, value));
+
+      final mediaItemsTrackSortingInStorage = json["mediaItemsTrackSorting"] as Map? ?? {};
+      mediaItemsTrackSorting.value = {
+        for (final e in mediaItemsTrackSortingInStorage.entries)
+          MediaType.values.getEnum(e.key) ?? MediaType.track: (e.value as List?)?.map((v) => SortType.values.getEnum(v) ?? SortType.title).toList() ?? <SortType>[SortType.year]
       };
-      final List trackSorts = sorting[MediaType.track.name] ??= <dynamic>[];
-      trackSorts.remove(tracksSort);
-      trackSorts.insert(0, tracksSort);
-    }
-    final tracksSortReversed = _dropKey('tracksSortReversed');
-    if (tracksSortReversed is bool) {
-      final Map reverse = _raw['mediaItemsTrackSortingReverse'] ??= <String, dynamic>{};
-      reverse[MediaType.track.name] = tracksSortReversed;
+      final mediaItemsTrackSortingReverseInStorage = json["mediaItemsTrackSortingReverse"] as Map? ?? {};
+      mediaItemsTrackSortingReverse.value = {for (final e in mediaItemsTrackSortingReverseInStorage.entries) MediaType.values.getEnum(e.key) ?? MediaType.track: e.value};
+
+      fontScaleLRC = json['fontScaleLRC'] ?? fontScaleLRC;
+      fontScaleLRCFull = json['fontScaleLRCFull'] ?? fontScaleLRC; // fallback to normal
+
+      canAskForBatteryOptimizations = json['canAskForBatteryOptimizations'] ?? canAskForBatteryOptimizations;
+    } catch (e) {
+      printy(e, isError: true);
     }
   }
 
   @override
-  void _migrateKeys() {
-    _migrateKey('enablePip', 'pipContents', (json) => json == false ? const <String>[] : null);
-    for (final name in const ['albumSort', 'artistSort', 'genreSort', 'playlistSort']) {
-      final listName = '${name}s';
-      _migrateKey(name, listName, (json) => json is String && _raw[listName] == null ? [json] : null);
-    }
+  Object get jsonToWrite => {
+        'selectedLanguage': selectedLanguage.value.toJson(),
+        'themeMode': themeMode.value.name,
+        'pitchBlack': pitchBlack.value,
+        'autoColor': autoColor.value,
+        'animatedTheme': animatedTheme.value,
+        'staticColor': staticColor.value,
+        'staticColorDark': staticColorDark.value,
+        'libraryTabs': libraryTabs.mapped((element) => element.name),
+        'homePageItems': homePageItems.mapped((element) => element.name),
+        'activeArtistType': activeArtistType.value.name,
+        'activeSearchMediaTypes': activeSearchMediaTypes.mapped((element) => element.name),
+        'albumIdentifiers': albumIdentifiers.mapped((element) => element.name),
+        'borderRadiusMultiplier': borderRadiusMultiplier.value,
+        'fontScaleFactor': fontScaleFactor.value,
+        'artworkCacheHeightMultiplier': artworkCacheHeightMultiplier.value,
+        'trackThumbnailSizeinList': trackThumbnailSizeinList.value,
+        'trackListTileHeight': trackListTileHeight.value,
+        'albumThumbnailSizeinList': albumThumbnailSizeinList.value,
+        'albumListTileHeight': albumListTileHeight.value,
 
-    // -- sorts and their reverse merged into one chain per media
-    final legacyTrackSorts = _dropKey('mediaItemsTrackSorting');
-    final legacyTrackSortsReverse = _dropKey('mediaItemsTrackSortingReverse');
-    if (_raw['mediaItemsTrackSorting_v2'] == null) {
-      final sortsMap = legacyTrackSorts is Map ? legacyTrackSorts : const {};
-      final reverseMap = legacyTrackSortsReverse is Map ? legacyTrackSortsReverse : const {};
-      final trackSorting = <String, dynamic>{};
-      for (final mediaName in {...sortsMap.keys, ...reverseMap.keys}) {
-        final media = MediaType.values.getEnum(mediaName);
-        final sortingJson = _legacySortingJson(sortsMap[mediaName], reverseMap[mediaName], _kDefaultTrackSorting[media]);
-        if (sortingJson != null) trackSorting[mediaName] = sortingJson;
-      }
-      if (trackSorting.isNotEmpty) _raw['mediaItemsTrackSorting_v2'] = trackSorting;
-    }
-    // -- same shape, old sort names load as non-reversed entries
-    _migrateKey('mediaItemsTrackSortingPresets', 'mediaItemsTrackSortingPresets_v2', (json) => _raw['mediaItemsTrackSortingPresets_v2'] == null ? json : null);
-    final groupSorting = <String, dynamic>{};
-    for (final e in _kDefaultGroupSorting.entries) {
-      final mediaName = e.key.name;
-      final legacySorts = _dropKey('${mediaName}Sorts');
-      final legacyReverse = _dropKey('${mediaName}SortReversed');
-      if (legacySorts == null && legacyReverse == null) continue;
-      final sortingJson = _legacySortingJson(legacySorts, legacyReverse, e.value);
-      if (sortingJson != null) groupSorting[mediaName] = sortingJson;
-    }
-    if (groupSorting.isNotEmpty && _raw['mediaGroupSorting'] == null) _raw['mediaGroupSorting'] = groupSorting;
+        'useMediaStore': useMediaStore.value,
+        'includeVideos': includeVideos.value,
+        'displayTrackNumberinAlbumPage': displayTrackNumberinAlbumPage.value,
+        'albumCardTopRightDate': albumCardTopRightDate.value,
+        'forceSquaredTrackThumbnail': forceSquaredTrackThumbnail.value,
+        'forceSquaredAlbumThumbnail': forceSquaredAlbumThumbnail.value,
+        'useAlbumStaggeredGridView': useAlbumStaggeredGridView.value,
+        'useSettingCollapsedTiles': useSettingCollapsedTiles.value,
+        'albumGridCount': albumGridCount.value,
+        'artistGridCount': artistGridCount.value,
+        'genreGridCount': genreGridCount.value,
+        'playlistGridCount': playlistGridCount.value,
+        'enableBlurEffect': enableBlurEffect.value,
+        'enableGlowEffect': enableGlowEffect.value,
+        'hourFormat12': hourFormat12.value,
+        'dateTimeFormat': dateTimeFormat.value,
+        'trackArtistsSeparators': trackArtistsSeparators.value,
+        'trackGenresSeparators': trackGenresSeparators.value,
+        'trackArtistsSeparatorsBlacklist': trackArtistsSeparatorsBlacklist.value,
+        'trackGenresSeparatorsBlacklist': trackGenresSeparatorsBlacklist.value,
+        'tracksSort': tracksSort.value.name,
+        'tracksSortReversed': tracksSortReversed.value,
+        'tracksSortSearch': tracksSortSearch.value.name,
+        'tracksSortSearchReversed': tracksSortSearchReversed.value,
+        'tracksSortSearchIsAuto': tracksSortSearchIsAuto.value,
+        'albumSort': albumSort.value.name,
+        'albumSortReversed': albumSortReversed.value,
+        'artistSort': artistSort.value.name,
+        'artistSortReversed': artistSortReversed.value,
+        'genreSort': genreSort.value.name,
+        'genreSortReversed': genreSortReversed.value,
+        'playlistSort': playlistSort.value.name,
+        'playlistSortReversed': playlistSortReversed.value,
+        'ytPlaylistSort': ytPlaylistSort.value.name,
+        'ytPlaylistSortReversed': ytPlaylistSortReversed.value,
+        'indexMinDurationInSec': indexMinDurationInSec.value,
+        'indexMinFileSizeInB': indexMinFileSizeInB.value,
+        'trackSearchFilter': trackSearchFilter.mapped((e) => e.name),
+        'playlistSearchFilter': playlistSearchFilter.value,
+        'directoriesToScan': directoriesToScan.value,
+        'directoriesToExclude': directoriesToExclude.value,
+        'preventDuplicatedTracks': preventDuplicatedTracks.value,
+        'respectNoMedia': respectNoMedia.value,
+        'defaultBackupLocation': defaultBackupLocation.value,
+        'autoBackupIntervalDays': autoBackupIntervalDays.value,
+        'defaultFolderStartupLocation': defaultFolderStartupLocation.value,
+        'defaultFolderStartupLocationVideos': defaultFolderStartupLocationVideos.value,
+        'enableFoldersHierarchy': enableFoldersHierarchy.value,
+        'enableFoldersHierarchyVideos': enableFoldersHierarchyVideos.value,
+        'displayArtistBeforeTitle': displayArtistBeforeTitle.value,
+        'heatmapListensView': heatmapListensView.value,
+        'backupItemslist': backupItemslist.value,
+        'enableVideoPlayback': enableVideoPlayback.value,
+        'enableLyrics': enableLyrics.value,
+        'lyricsSource': lyricsSource.value.name,
+        'videoPlaybackSource': videoPlaybackSource.value.name,
+        'youtubeVideoQualities': youtubeVideoQualities.value,
+        'animatingThumbnailScaleMultiplier': animatingThumbnailScaleMultiplier.value,
+        'animatingThumbnailIntensity': animatingThumbnailIntensity.value,
+        'animatingThumbnailInversed': animatingThumbnailInversed.value,
+        'enablePartyModeInMiniplayer': enablePartyModeInMiniplayer.value,
+        'enablePartyModeColorSwap': enablePartyModeColorSwap.value,
+        'enableMiniplayerParticles': enableMiniplayerParticles.value,
+        'enableMiniplayerParallaxEffect': enableMiniplayerParallaxEffect.value,
+        'forceMiniplayerTrackColor': forceMiniplayerTrackColor.value,
+        'isTrackPlayedSecondsCount': isTrackPlayedSecondsCount.value,
+        'isTrackPlayedPercentageCount': isTrackPlayedPercentageCount.value,
+        'waveformTotalBars': waveformTotalBars.value,
+        'videosMaxCacheInMB': videosMaxCacheInMB.value,
+        'audiosMaxCacheInMB': audiosMaxCacheInMB.value,
+        'imagesMaxCacheInMB': imagesMaxCacheInMB.value,
+        'hideStatusBarInExpandedMiniplayer': hideStatusBarInExpandedMiniplayer.value,
+        'displayFavouriteButtonInNotification': displayFavouriteButtonInNotification.value,
+        'enableSearchCleanup': enableSearchCleanup.value,
+        'enableBottomNavBar': enableBottomNavBar.value,
+        'displayAudioInfoMiniplayer': displayAudioInfoMiniplayer.value,
+        'showUnknownFieldsInTrackInfoDialog': showUnknownFieldsInTrackInfoDialog.value,
+        'extractFeatArtistFromTitle': extractFeatArtistFromTitle.value,
+        'groupArtworksByAlbum': groupArtworksByAlbum.value,
+        'enableM3USync': enableM3USync.value,
+        'enableM3USyncStartup': enableM3USyncStartup.value,
+        'prioritizeEmbeddedLyrics': prioritizeEmbeddedLyrics.value,
+        'swipeableDrawer': swipeableDrawer.value,
+        'dismissibleMiniplayer': dismissibleMiniplayer.value,
+        'enableClipboardMonitoring': enableClipboardMonitoring.value,
+        'artworkGestureScale': artworkGestureScale.value,
+        'artworkGestureDoubleTapLRC': artworkGestureDoubleTapLRC.value,
+        'previousButtonReplays': previousButtonReplays.value,
+        'refreshOnStartup': refreshOnStartup.value,
+        'alwaysExpandedSearchbar': alwaysExpandedSearchbar.value,
+        'mixedQueue': mixedQueue.value,
+        'tagFieldsToEdit': tagFieldsToEdit.mapped((element) => element.name),
+        'wakelockMode': wakelockMode.value.name,
+        'localVideoMatchingType': localVideoMatchingType.value.name,
+        'localVideoMatchingCheckSameDir': localVideoMatchingCheckSameDir.value,
+        'trackPlayMode': trackPlayMode.value.name,
+        'onNotificationTapAction': onNotificationTapAction.value.name,
+        'performanceMode': performanceMode.value.name,
+        'floatingActionButton': floatingActionButton.value.name,
+        'mostPlayedTimeRange': mostPlayedTimeRange.value.name,
+        'mostPlayedCustomDateRange': mostPlayedCustomDateRange.value.toJson(),
+        'mostPlayedCustomisStartOfDay': mostPlayedCustomisStartOfDay.value,
+        'ytMostPlayedTimeRange': ytMostPlayedTimeRange.value.name,
+        'ytMostPlayedCustomDateRange': ytMostPlayedCustomDateRange.value.toJson(),
+        'ytMostPlayedCustomisStartOfDay': ytMostPlayedCustomisStartOfDay.value,
 
-    _migratePlaylistModifiedDate(_raw['mediaGroupSorting']);
-    if (_raw['ytPlaylistSort'] == GroupSortType.dateModified.name) _raw['ytPlaylistSort'] = GroupSortType.modifiedDate.name;
+        /// Track Items
+        'onTrackSwipeLeft': onTrackSwipeLeft.value.name,
+        'onTrackSwipeRight': onTrackSwipeRight.value.name,
+        'displayThirdRow': displayThirdRow.value,
+        'displayThirdItemInEachRow': displayThirdItemInEachRow.value,
+        'trackTileSeparator': trackTileSeparator.value,
+        'displayFavouriteIconInListTile': displayFavouriteIconInListTile.value,
+        'editTagsKeepFileDates': editTagsKeepFileDates.value,
+        'downloadFilesWriteUploadDate': downloadFilesWriteUploadDate.value,
+        'downloadFilesKeepCachedVersions': downloadFilesKeepCachedVersions.value,
+        'downloadAddAudioToLocalLibrary': downloadAddAudioToLocalLibrary.value,
+        'downloadAudioOnly': downloadAudioOnly.value,
+        'downloadOverrideOldFiles': downloadOverrideOldFiles.value,
+        'enablePip': enablePip.value,
+        'pickColorsFromDeviceWallpaper': pickColorsFromDeviceWallpaper.value,
+        'trackItem': trackItem.value.map((key, value) => MapEntry(key.name, value.name)),
+        'queueInsertion': queueInsertion.value.map((key, value) => MapEntry(key.name, value.toJson())),
+        'mediaItemsTrackSorting': mediaItemsTrackSorting.value.map((key, value) => MapEntry(key.name, value.map((e) => e.name).toList())),
+        'mediaItemsTrackSortingReverse': mediaItemsTrackSortingReverse.value.map((key, value) => MapEntry(key.name, value)),
 
-    final isFavouriteInNotification = _dropKey('displayFavouriteButtonInNotification') == true;
-    final isStopInNotification = _dropKey('displayStopButtonInNotification') != false;
-    final didCustomizeNotification = isFavouriteInNotification || !isStopInNotification;
-    if (didCustomizeNotification && _raw['notificationButtons'] == null) {
-      _raw['notificationButtons'] = <String>[
-        if (isFavouriteInNotification) NotificationButton.favourite.name,
-        ..._kDefaultNotificationButtons.where((button) => button != NotificationButton.stop || isStopInNotification).map((button) => button.name),
-      ];
-    }
+        'fontScaleLRC': fontScaleLRC,
+        'fontScaleLRCFull': fontScaleLRCFull,
 
-    _migrateLegacyFolderSearch(_raw['activeSearchMediaTypes']);
+        'canAskForBatteryOptimizations': canAskForBatteryOptimizations,
+      };
 
-    // -- scrollbar track toggles merged into one mode
-    final legacyTapToScroll = _dropKey('tapToScroll');
-    final legacyEnhancedDragToScroll = _dropKey('enhancedDragToScroll');
-    if (_raw['scrollbarTrackMode'] == null) {
-      final ScrollbarTrackMode? trackMode = legacyTapToScroll == true
-          ? ScrollbarTrackMode.jumpToTouch
-          : legacyEnhancedDragToScroll == false
-          ? ScrollbarTrackMode.thumbOnly
-          : null;
-      if (trackMode != null) _raw['scrollbarTrackMode'] = trackMode.name;
-    }
-    _migrateKey('easyScrollbarGrab', 'instantThumbGrab', (json) => _raw['instantThumbGrab'] == null ? json : null);
+  /// Writes the values of this  class to a json file, with a minimum interval of [2 seconds]
+  /// to prevent rediculous numbers of successive writes, especially for widgets like [NamidaWheelSlider]
+  Future<void> _writeToStorage() async => await writeToStorage();
 
-    // -- `true` was the old default, only an explicit `false` is kept
-    _migrateKey('prioritizeEmbeddedLyrics', 'embeddedLyricsPriority', (json) => json == false && _raw['embeddedLyricsPriority'] == null ? EmbeddedLyricsPriority.off.name : null);
-
-    // -- custom ranges used to cover their first and last days whole
-    final dateRangeCodec = _ObjectCodec<DateRange>(DateRange.fromJson, (v) => v.toJson());
-    for (final name in const ['mostPlayedCustomDateRange', 'ytMostPlayedCustomDateRange']) {
-      _migrateKey(name, '${name}_v2', (json) {
-        final range = dateRangeCodec.decode(json);
-        if (range == null || range == DateRange.dummy()) return null;
-        final wholeDaysRange = DateRange.wholeDays(oldest: range.oldest, newest: range.newest);
-        return wholeDaysRange.toJson();
+  /// Saves a value to the key, if [List] or [Set], then it will add to it.
+  void save({
+    NamidaLanguage? selectedLanguage,
+    ThemeMode? themeMode,
+    bool? pitchBlack,
+    bool? autoColor,
+    bool? animatedTheme,
+    int? staticColor,
+    int? staticColorDark,
+    List<LibraryTab>? libraryTabs,
+    List<HomePageItems>? homePageItems,
+    MediaType? activeArtistType,
+    List<MediaType>? activeSearchMediaTypes,
+    List<AlbumIdentifier>? albumIdentifiers,
+    double? borderRadiusMultiplier,
+    double? fontScaleFactor,
+    double? artworkCacheHeightMultiplier,
+    double? trackThumbnailSizeinList,
+    double? trackListTileHeight,
+    double? albumThumbnailSizeinList,
+    double? albumListTileHeight,
+    bool? useMediaStore,
+    bool? includeVideos,
+    bool? displayTrackNumberinAlbumPage,
+    bool? albumCardTopRightDate,
+    bool? forceSquaredTrackThumbnail,
+    bool? forceSquaredAlbumThumbnail,
+    bool? useAlbumStaggeredGridView,
+    bool? useSettingCollapsedTiles,
+    int? albumGridCount,
+    int? artistGridCount,
+    int? genreGridCount,
+    int? playlistGridCount,
+    bool? enableBlurEffect,
+    bool? enableGlowEffect,
+    bool? hourFormat12,
+    String? dateTimeFormat,
+    List<String>? trackArtistsSeparators,
+    List<String>? trackGenresSeparators,
+    List<String>? trackArtistsSeparatorsBlacklist,
+    List<String>? trackGenresSeparatorsBlacklist,
+    SortType? tracksSort,
+    bool? tracksSortReversed,
+    SortType? tracksSortSearch,
+    bool? tracksSortSearchReversed,
+    bool? tracksSortSearchIsAuto,
+    GroupSortType? albumSort,
+    bool? albumSortReversed,
+    GroupSortType? artistSort,
+    bool? artistSortReversed,
+    GroupSortType? genreSort,
+    bool? genreSortReversed,
+    GroupSortType? playlistSort,
+    bool? playlistSortReversed,
+    GroupSortType? ytPlaylistSort,
+    bool? ytPlaylistSortReversed,
+    OnTrackTileSwapActions? onTrackSwipeLeft,
+    OnTrackTileSwapActions? onTrackSwipeRight,
+    bool? displayThirdRow,
+    bool? displayThirdItemInEachRow,
+    String? trackTileSeparator,
+    int? indexMinDurationInSec,
+    int? indexMinFileSizeInB,
+    List<TrackSearchFilter>? trackSearchFilter,
+    List<String>? playlistSearchFilter,
+    List<String>? directoriesToScan,
+    List<String>? directoriesToExclude,
+    bool? preventDuplicatedTracks,
+    bool? respectNoMedia,
+    String? defaultBackupLocation,
+    int? autoBackupIntervalDays,
+    String? defaultFolderStartupLocation,
+    String? defaultFolderStartupLocationVideos,
+    bool? enableFoldersHierarchy,
+    bool? enableFoldersHierarchyVideos,
+    bool? displayArtistBeforeTitle,
+    bool? heatmapListensView,
+    List<String>? backupItemslist,
+    bool? enableVideoPlayback,
+    bool? enableLyrics,
+    LyricsSource? lyricsSource,
+    VideoPlaybackSource? videoPlaybackSource,
+    List<String>? youtubeVideoQualities,
+    double? animatingThumbnailScaleMultiplier,
+    int? animatingThumbnailIntensity,
+    bool? animatingThumbnailInversed,
+    bool? enablePartyModeInMiniplayer,
+    bool? enablePartyModeColorSwap,
+    bool? enableMiniplayerParticles,
+    bool? enableMiniplayerParallaxEffect,
+    bool? forceMiniplayerTrackColor,
+    int? isTrackPlayedSecondsCount,
+    int? isTrackPlayedPercentageCount,
+    bool? displayFavouriteIconInListTile,
+    bool? editTagsKeepFileDates,
+    bool? downloadFilesWriteUploadDate,
+    bool? downloadFilesKeepCachedVersions,
+    bool? downloadAddAudioToLocalLibrary,
+    bool? downloadAudioOnly,
+    bool? downloadOverrideOldFiles,
+    bool? enablePip,
+    bool? pickColorsFromDeviceWallpaper,
+    int? waveformTotalBars,
+    int? videosMaxCacheInMB,
+    int? audiosMaxCacheInMB,
+    int? imagesMaxCacheInMB,
+    bool? hideStatusBarInExpandedMiniplayer,
+    bool? displayFavouriteButtonInNotification,
+    bool? enableSearchCleanup,
+    bool? enableBottomNavBar,
+    bool? displayAudioInfoMiniplayer,
+    bool? showUnknownFieldsInTrackInfoDialog,
+    bool? extractFeatArtistFromTitle,
+    bool? groupArtworksByAlbum,
+    bool? enableM3USync,
+    bool? enableM3USyncStartup,
+    bool? prioritizeEmbeddedLyrics,
+    bool? swipeableDrawer,
+    bool? dismissibleMiniplayer,
+    bool? enableClipboardMonitoring,
+    bool? artworkGestureScale,
+    bool? artworkGestureDoubleTapLRC,
+    bool? previousButtonReplays,
+    bool? refreshOnStartup,
+    bool? alwaysExpandedSearchbar,
+    bool? mixedQueue,
+    List<TagField>? tagFieldsToEdit,
+    WakelockMode? wakelockMode,
+    LocalVideoMatchingType? localVideoMatchingType,
+    bool? localVideoMatchingCheckSameDir,
+    TrackPlayMode? trackPlayMode,
+    NotificationTapAction? onNotificationTapAction,
+    PerformanceMode? performanceMode,
+    FABType? floatingActionButton,
+    MostPlayedTimeRange? mostPlayedTimeRange,
+    DateRange? mostPlayedCustomDateRange,
+    bool? mostPlayedCustomisStartOfDay,
+    MostPlayedTimeRange? ytMostPlayedTimeRange,
+    DateRange? ytMostPlayedCustomDateRange,
+    bool? ytMostPlayedCustomisStartOfDay,
+    double? fontScaleLRC,
+    double? fontScaleLRCFull,
+    bool? didSupportNamida,
+    bool? canAskForBatteryOptimizations,
+  }) {
+    if (selectedLanguage != null) this.selectedLanguage.value = selectedLanguage;
+    if (themeMode != null) this.themeMode.value = themeMode;
+    if (pitchBlack != null) this.pitchBlack.value = pitchBlack;
+    if (autoColor != null) this.autoColor.value = autoColor;
+    if (animatedTheme != null) this.animatedTheme.value = animatedTheme;
+    if (staticColor != null) this.staticColor.value = staticColor;
+    if (staticColorDark != null) this.staticColorDark.value = staticColorDark;
+    if (libraryTabs != null) {
+      libraryTabs.loop((t) {
+        if (!this.libraryTabs.contains(t)) {
+          this.libraryTabs.add(t);
+        }
       });
     }
-  }
-
-  /// [sorts] and [reverse] as their old separate keys stored them, a missing one is taken from [defaultSorting].
-  static Map<String, dynamic>? _legacySortingJson(dynamic sorts, dynamic reverse, SortChain? defaultSorting) {
-    List? sortsJson = sorts is List ? sorts : null;
-    if (sortsJson == null && defaultSorting != null) sortsJson = SortEntry.listToJson(defaultSorting.entries);
-    if (sortsJson == null) return null;
-    final isReversed = reverse is bool ? reverse : defaultSorting?.reverse == true;
-    return {
-      'sorts': sortsJson,
-      if (isReversed) 'reverse': isReversed,
-    };
-  }
-
-  /// [MediaType.folder] used to search both music and video folders.
-  static void _migrateLegacyFolderSearch(dynamic activeSearchMediaTypesJson) {
-    if (activeSearchMediaTypesJson is! List) return;
-    final folderIndex = activeSearchMediaTypesJson.indexOf(MediaType.folder.name);
-    if (folderIndex == -1) return;
-    activeSearchMediaTypesJson.removeAt(folderIndex);
-    final splitFolderTypes = [MediaType.folderMusic.name, MediaType.folderVideo.name].where((name) => !activeSearchMediaTypesJson.contains(name)).toFixedList();
-    activeSearchMediaTypesJson.insertAll(folderIndex, splitFolderTypes);
-  }
-
-  /// playlists defaulted to [GroupSortType.dateModified], which only albums and artists sort by.
-  static void _migratePlaylistModifiedDate(dynamic groupSortingJson) {
-    if (groupSortingJson is! Map) return;
-    final playlistSortingJson = groupSortingJson[MediaType.playlist.name];
-    if (playlistSortingJson is! Map) return;
-    final sorts = playlistSortingJson['sorts'];
-    if (sorts is! List) return;
-    for (int i = 0; i < sorts.length; i++) {
-      final entry = SortEntry.fromJson(sorts[i], GroupSortType.values);
-      if (entry == null || entry.type != GroupSortType.dateModified) continue;
-      final fixedEntry = SortEntry(GroupSortType.modifiedDate, reverse: entry.reverse);
-      sorts[i] = fixedEntry.toJson();
+    if (homePageItems != null) {
+      homePageItems.loop((t) {
+        if (!this.homePageItems.contains(t)) {
+          this.homePageItems.add(t);
+        }
+      });
     }
-  }
-
-  /// writes to the active preset, [toDefault] writes to the default chain and deselects the preset.
-  void updateMediaItemsTrackSorting(MediaType media, SortChain<SortType> sorting, {bool toDefault = false}) {
-    final presets = mediaItemsTrackSortingPresets.value[media];
-    final hasActivePreset = presets?.activeIndex != null;
-    if (presets != null && hasActivePreset && !toDefault) {
-      if (presets.activePreset?.value == sorting) return;
-      final newPresets = presets.withActiveValue(sorting);
-      mediaItemsTrackSortingPresets.update((map) => map[media] = newPresets);
-      return;
+    if (activeArtistType != null) this.activeArtistType.value = activeArtistType;
+    if (activeSearchMediaTypes != null) {
+      activeSearchMediaTypes.loop((t) {
+        if (!this.activeSearchMediaTypes.contains(t)) {
+          this.activeSearchMediaTypes.add(t);
+        }
+      });
+    }
+    if (albumIdentifiers != null) {
+      albumIdentifiers.loop((t) {
+        if (!this.albumIdentifiers.contains(t)) {
+          this.albumIdentifiers.add(t);
+        }
+      });
     }
 
-    final didChange = sorting != mediaItemsTrackSortingDefault.value[media];
-    final deselectedPresets = hasActivePreset ? presets?.withActive(null) : null;
-    if (!didChange && deselectedPresets == null) return;
+    if (borderRadiusMultiplier != null) this.borderRadiusMultiplier.value = borderRadiusMultiplier;
+    if (fontScaleFactor != null) this.fontScaleFactor.value = fontScaleFactor;
+    if (artworkCacheHeightMultiplier != null) this.artworkCacheHeightMultiplier.value = artworkCacheHeightMultiplier;
+    if (trackThumbnailSizeinList != null) this.trackThumbnailSizeinList.value = trackThumbnailSizeinList;
+    if (trackListTileHeight != null) this.trackListTileHeight.value = trackListTileHeight;
 
-    // -- default first, it doesn't change the active sorting while a preset is still selected
-    transaction(() {
-      if (didChange) mediaItemsTrackSortingDefault.update((map) => map[media] = sorting);
-      if (deselectedPresets != null) mediaItemsTrackSortingPresets.update((map) => map[media] = deselectedPresets);
-    });
-  }
+    if (albumThumbnailSizeinList != null) this.albumThumbnailSizeinList.value = albumThumbnailSizeinList;
+    if (albumListTileHeight != null) this.albumListTileHeight.value = albumListTileHeight;
 
-  void selectTrackSortPreset(MediaType media, int? index) {
-    final presets = mediaItemsTrackSortingPresets.value[media];
-    if (presets == null || presets.activeIndex == index) return;
-    final newPresets = presets.withActive(index);
-    mediaItemsTrackSortingPresets.update((map) => map[media] = newPresets);
-  }
+    if (useMediaStore != null) this.useMediaStore.value = useMediaStore;
+    if (includeVideos != null) this.includeVideos.value = includeVideos;
 
-  /// saves the active sorting of [media] as a new preset and selects it.
-  void addTrackSortPreset(MediaType media, String name) {
-    final sorting = mediaItemsTrackSorting.value[media] ?? const SortChain<SortType>([]);
-    final preset = TrackSortPreset(name: name, value: sorting);
-    importTrackSortPreset(media, preset);
-  }
+    if (displayTrackNumberinAlbumPage != null) this.displayTrackNumberinAlbumPage.value = displayTrackNumberinAlbumPage;
+    if (albumCardTopRightDate != null) this.albumCardTopRightDate.value = albumCardTopRightDate;
+    if (forceSquaredTrackThumbnail != null) this.forceSquaredTrackThumbnail.value = forceSquaredTrackThumbnail;
+    if (forceSquaredAlbumThumbnail != null) this.forceSquaredAlbumThumbnail.value = forceSquaredAlbumThumbnail;
+    if (useAlbumStaggeredGridView != null) this.useAlbumStaggeredGridView.value = useAlbumStaggeredGridView;
+    if (useSettingCollapsedTiles != null) this.useSettingCollapsedTiles.value = useSettingCollapsedTiles;
+    if (albumGridCount != null) this.albumGridCount.value = albumGridCount;
+    if (artistGridCount != null) this.artistGridCount.value = artistGridCount;
+    if (genreGridCount != null) this.genreGridCount.value = genreGridCount;
+    if (playlistGridCount != null) this.playlistGridCount.value = playlistGridCount;
+    if (enableBlurEffect != null) this.enableBlurEffect.value = enableBlurEffect;
+    if (enableGlowEffect != null) this.enableGlowEffect.value = enableGlowEffect;
+    if (hourFormat12 != null) this.hourFormat12.value = hourFormat12;
+    if (dateTimeFormat != null) this.dateTimeFormat.value = dateTimeFormat;
 
-  /// adds [preset] to the presets of [media] and selects it.
-  void importTrackSortPreset(MediaType media, TrackSortPreset preset) {
-    final presets = mediaItemsTrackSortingPresets.value[media] ?? const TrackSortPresets.empty();
-    if (!presets.canAdd) return;
-    final newPresets = presets.withAdded(preset);
-    mediaItemsTrackSortingPresets.update((map) => map[media] = newPresets);
-  }
-
-  /// presets of the other media types with a chain [media] doesn't have yet, each chain once. a null [media] gives the presets of every type.
-  List<MapEntry<MediaType, TrackSortPreset>> importableTrackSortPresets(MediaType? media, {List<SortType>? allowedSorts}) {
-    final presetsMap = mediaItemsTrackSortingPresets.value;
-    final ownPresets = presetsMap[media]?.presets ?? const <TrackSortPreset>[];
-    final seenChains = {for (final preset in ownPresets) preset.value};
-    final importable = <MapEntry<MediaType, TrackSortPreset>>[];
-    for (final e in presetsMap.entries) {
-      final presetsMedia = e.key;
-      if (presetsMedia == media) continue;
-      for (final preset in e.value.presets) {
-        final sorting = preset.value;
-        if (allowedSorts != null && !sorting.types().every(allowedSorts.contains)) continue;
-        if (seenChains.add(sorting)) importable.add(MapEntry(presetsMedia, preset));
-      }
+    ///
+    if (trackArtistsSeparators != null && !this.trackArtistsSeparators.contains(trackArtistsSeparators[0])) this.trackArtistsSeparators.addAll(trackArtistsSeparators);
+    if (trackGenresSeparators != null && !this.trackGenresSeparators.contains(trackGenresSeparators[0])) this.trackGenresSeparators.addAll(trackGenresSeparators);
+    if (trackArtistsSeparatorsBlacklist != null && !this.trackArtistsSeparatorsBlacklist.contains(trackArtistsSeparatorsBlacklist[0])) {
+      this.trackArtistsSeparatorsBlacklist.addAll(trackArtistsSeparatorsBlacklist);
     }
-    return importable;
-  }
-
-  void renameTrackSortPreset(MediaType media, int index, String name) {
-    final presets = mediaItemsTrackSortingPresets.value[media];
-    if (presets == null) return;
-    final newPreset = presets.presets[index].copyWith(name: name);
-    final newPresets = presets.withReplaced(index, newPreset);
-    mediaItemsTrackSortingPresets.update((map) => map[media] = newPresets);
-  }
-
-  void removeTrackSortPreset(MediaType media, int index) {
-    final presets = mediaItemsTrackSortingPresets.value[media];
-    if (presets == null) return;
-    final newPresets = presets.withRemoved(index);
-    mediaItemsTrackSortingPresets.update((map) {
-      if (newPresets.presets.isEmpty) {
-        map.remove(media);
-      } else {
-        map[media] = newPresets;
-      }
-    });
-  }
-
-  /// writes to the active preset, or to [trackSearchFilterDefault] while none is active.
-  void updateTrackSearchFilter(List<TrackSearchFilter> filters) {
-    final presets = trackSearchFilterPresets.value;
-    if (presets.activeIndex == null) {
-      trackSearchFilterDefault.replace(filters);
-      return;
+    if (trackGenresSeparatorsBlacklist != null && !this.trackGenresSeparatorsBlacklist.contains(trackGenresSeparatorsBlacklist[0])) {
+      this.trackGenresSeparatorsBlacklist.addAll(trackGenresSeparatorsBlacklist);
     }
-    final newPresets = presets.withActiveValue(filters);
-    trackSearchFilterPresets.save(newPresets);
+    if (tracksSort != null) this.tracksSort.value = tracksSort;
+    if (tracksSortReversed != null) this.tracksSortReversed.value = tracksSortReversed;
+    if (tracksSortSearch != null) this.tracksSortSearch.value = tracksSortSearch;
+    if (tracksSortSearchReversed != null) this.tracksSortSearchReversed.value = tracksSortSearchReversed;
+    if (tracksSortSearchIsAuto != null) this.tracksSortSearchIsAuto.value = tracksSortSearchIsAuto;
+    if (albumSort != null) this.albumSort.value = albumSort;
+    if (albumSortReversed != null) this.albumSortReversed.value = albumSortReversed;
+    if (artistSort != null) this.artistSort.value = artistSort;
+    if (artistSortReversed != null) this.artistSortReversed.value = artistSortReversed;
+    if (genreSort != null) this.genreSort.value = genreSort;
+    if (genreSortReversed != null) this.genreSortReversed.value = genreSortReversed;
+    if (playlistSort != null) this.playlistSort.value = playlistSort;
+    if (playlistSortReversed != null) this.playlistSortReversed.value = playlistSortReversed;
+    if (ytPlaylistSort != null) this.ytPlaylistSort.value = ytPlaylistSort;
+    if (ytPlaylistSortReversed != null) this.ytPlaylistSortReversed.value = ytPlaylistSortReversed;
+    if (onTrackSwipeLeft != null) this.onTrackSwipeLeft.value = onTrackSwipeLeft;
+    if (onTrackSwipeRight != null) this.onTrackSwipeRight.value = onTrackSwipeRight;
+    if (displayThirdRow != null) this.displayThirdRow.value = displayThirdRow;
+    if (displayThirdItemInEachRow != null) this.displayThirdItemInEachRow.value = displayThirdItemInEachRow;
+    if (trackTileSeparator != null) this.trackTileSeparator.value = trackTileSeparator;
+    if (indexMinDurationInSec != null) this.indexMinDurationInSec.value = indexMinDurationInSec;
+    if (indexMinFileSizeInB != null) this.indexMinFileSizeInB.value = indexMinFileSizeInB;
+    if (trackSearchFilter != null) {
+      trackSearchFilter.loop((f) {
+        if (!this.trackSearchFilter.contains(f)) {
+          this.trackSearchFilter.add(f);
+        }
+      });
+    }
+    if (playlistSearchFilter != null) {
+      playlistSearchFilter.loop((f) {
+        if (!this.playlistSearchFilter.contains(f)) {
+          this.playlistSearchFilter.add(f);
+        }
+      });
+    }
+    if (directoriesToScan != null) {
+      directoriesToScan.loop((d) {
+        if (!this.directoriesToScan.contains(d)) {
+          this.directoriesToScan.add(d);
+        }
+      });
+    }
+    if (directoriesToExclude != null) {
+      directoriesToExclude.loop((d) {
+        if (!this.directoriesToExclude.contains(d)) {
+          this.directoriesToExclude.add(d);
+        }
+      });
+    }
+    if (preventDuplicatedTracks != null) this.preventDuplicatedTracks.value = preventDuplicatedTracks;
+    if (respectNoMedia != null) this.respectNoMedia.value = respectNoMedia;
+    if (defaultBackupLocation != null) this.defaultBackupLocation.value = defaultBackupLocation;
+    if (autoBackupIntervalDays != null) this.autoBackupIntervalDays.value = autoBackupIntervalDays;
+    if (defaultFolderStartupLocation != null) this.defaultFolderStartupLocation.value = defaultFolderStartupLocation;
+    if (defaultFolderStartupLocationVideos != null) this.defaultFolderStartupLocationVideos.value = defaultFolderStartupLocationVideos;
+    if (enableFoldersHierarchy != null) this.enableFoldersHierarchy.value = enableFoldersHierarchy;
+    if (enableFoldersHierarchyVideos != null) this.enableFoldersHierarchyVideos.value = enableFoldersHierarchyVideos;
+    if (displayArtistBeforeTitle != null) this.displayArtistBeforeTitle.value = displayArtistBeforeTitle;
+    if (heatmapListensView != null) this.heatmapListensView.value = heatmapListensView;
+    if (backupItemslist != null) {
+      backupItemslist.loop((d) {
+        if (!this.backupItemslist.contains(d)) {
+          this.backupItemslist.add(d);
+        }
+      });
+    }
+    if (youtubeVideoQualities != null) {
+      youtubeVideoQualities.loop((q) {
+        if (!this.youtubeVideoQualities.contains(q)) {
+          this.youtubeVideoQualities.add(q);
+        }
+      });
+    }
+    if (enableVideoPlayback != null) this.enableVideoPlayback.value = enableVideoPlayback;
+    if (enableLyrics != null) this.enableLyrics.value = enableLyrics;
+    if (lyricsSource != null) this.lyricsSource.value = lyricsSource;
+    if (videoPlaybackSource != null) this.videoPlaybackSource.value = videoPlaybackSource;
+    if (animatingThumbnailScaleMultiplier != null) this.animatingThumbnailScaleMultiplier.value = animatingThumbnailScaleMultiplier;
+    if (animatingThumbnailIntensity != null) this.animatingThumbnailIntensity.value = animatingThumbnailIntensity;
+    if (animatingThumbnailInversed != null) this.animatingThumbnailInversed.value = animatingThumbnailInversed;
+    if (enablePartyModeInMiniplayer != null) this.enablePartyModeInMiniplayer.value = enablePartyModeInMiniplayer;
+    if (enablePartyModeColorSwap != null) this.enablePartyModeColorSwap.value = enablePartyModeColorSwap;
+    if (enableMiniplayerParticles != null) this.enableMiniplayerParticles.value = enableMiniplayerParticles;
+    if (enableMiniplayerParallaxEffect != null) this.enableMiniplayerParallaxEffect.value = enableMiniplayerParallaxEffect;
+    if (forceMiniplayerTrackColor != null) this.forceMiniplayerTrackColor.value = forceMiniplayerTrackColor;
+    if (isTrackPlayedSecondsCount != null) this.isTrackPlayedSecondsCount.value = isTrackPlayedSecondsCount;
+    if (isTrackPlayedPercentageCount != null) this.isTrackPlayedPercentageCount.value = isTrackPlayedPercentageCount;
+    if (displayFavouriteIconInListTile != null) this.displayFavouriteIconInListTile.value = displayFavouriteIconInListTile;
+    if (editTagsKeepFileDates != null) this.editTagsKeepFileDates.value = editTagsKeepFileDates;
+    if (downloadFilesWriteUploadDate != null) this.downloadFilesWriteUploadDate.value = downloadFilesWriteUploadDate;
+    if (downloadFilesKeepCachedVersions != null) this.downloadFilesKeepCachedVersions.value = downloadFilesKeepCachedVersions;
+    if (downloadAddAudioToLocalLibrary != null) this.downloadAddAudioToLocalLibrary.value = downloadAddAudioToLocalLibrary;
+    if (downloadAudioOnly != null) this.downloadAudioOnly.value = downloadAudioOnly;
+    if (downloadOverrideOldFiles != null) this.downloadOverrideOldFiles.value = downloadOverrideOldFiles;
+    if (enablePip != null) this.enablePip.value = enablePip;
+    if (pickColorsFromDeviceWallpaper != null) this.pickColorsFromDeviceWallpaper.value = pickColorsFromDeviceWallpaper;
+    if (waveformTotalBars != null) this.waveformTotalBars.value = waveformTotalBars;
+    if (videosMaxCacheInMB != null) this.videosMaxCacheInMB.value = videosMaxCacheInMB;
+    if (audiosMaxCacheInMB != null) this.audiosMaxCacheInMB.value = audiosMaxCacheInMB;
+    if (imagesMaxCacheInMB != null) this.imagesMaxCacheInMB.value = imagesMaxCacheInMB;
+
+    if (hideStatusBarInExpandedMiniplayer != null) this.hideStatusBarInExpandedMiniplayer.value = hideStatusBarInExpandedMiniplayer;
+
+    if (displayFavouriteButtonInNotification != null) this.displayFavouriteButtonInNotification.value = displayFavouriteButtonInNotification;
+    if (enableSearchCleanup != null) this.enableSearchCleanup.value = enableSearchCleanup;
+    if (enableBottomNavBar != null) this.enableBottomNavBar.value = enableBottomNavBar;
+
+    if (displayAudioInfoMiniplayer != null) this.displayAudioInfoMiniplayer.value = displayAudioInfoMiniplayer;
+    if (showUnknownFieldsInTrackInfoDialog != null) this.showUnknownFieldsInTrackInfoDialog.value = showUnknownFieldsInTrackInfoDialog;
+    if (extractFeatArtistFromTitle != null) this.extractFeatArtistFromTitle.value = extractFeatArtistFromTitle;
+    if (groupArtworksByAlbum != null) this.groupArtworksByAlbum.value = groupArtworksByAlbum;
+    if (enableM3USync != null) this.enableM3USync.value = enableM3USync;
+    if (enableM3USyncStartup != null) this.enableM3USyncStartup.value = enableM3USyncStartup;
+    if (prioritizeEmbeddedLyrics != null) this.prioritizeEmbeddedLyrics.value = prioritizeEmbeddedLyrics;
+    if (swipeableDrawer != null) this.swipeableDrawer.value = swipeableDrawer;
+    if (dismissibleMiniplayer != null) this.dismissibleMiniplayer.value = dismissibleMiniplayer;
+    if (enableClipboardMonitoring != null) this.enableClipboardMonitoring.value = enableClipboardMonitoring;
+    if (artworkGestureScale != null) this.artworkGestureScale.value = artworkGestureScale;
+    if (artworkGestureDoubleTapLRC != null) this.artworkGestureDoubleTapLRC.value = artworkGestureDoubleTapLRC;
+    if (previousButtonReplays != null) this.previousButtonReplays.value = previousButtonReplays;
+    if (refreshOnStartup != null) this.refreshOnStartup.value = refreshOnStartup;
+    if (alwaysExpandedSearchbar != null) this.alwaysExpandedSearchbar.value = alwaysExpandedSearchbar;
+    if (mixedQueue != null) this.mixedQueue.value = mixedQueue;
+    if (tagFieldsToEdit != null) {
+      tagFieldsToEdit.loop((d) {
+        if (!this.tagFieldsToEdit.contains(d)) {
+          this.tagFieldsToEdit.add(d);
+        }
+      });
+    }
+    if (wakelockMode != null) this.wakelockMode.value = wakelockMode;
+    if (localVideoMatchingType != null) this.localVideoMatchingType.value = localVideoMatchingType;
+    if (localVideoMatchingCheckSameDir != null) this.localVideoMatchingCheckSameDir.value = localVideoMatchingCheckSameDir;
+
+    if (trackPlayMode != null) this.trackPlayMode.value = trackPlayMode;
+    if (onNotificationTapAction != null) this.onNotificationTapAction.value = onNotificationTapAction;
+    if (performanceMode != null) this.performanceMode.value = performanceMode;
+
+    if (floatingActionButton != null) this.floatingActionButton.value = floatingActionButton;
+    if (mostPlayedTimeRange != null) this.mostPlayedTimeRange.value = mostPlayedTimeRange;
+    if (mostPlayedCustomDateRange != null) this.mostPlayedCustomDateRange.value = mostPlayedCustomDateRange;
+    if (mostPlayedCustomisStartOfDay != null) this.mostPlayedCustomisStartOfDay.value = mostPlayedCustomisStartOfDay;
+    if (ytMostPlayedTimeRange != null) this.ytMostPlayedTimeRange.value = ytMostPlayedTimeRange;
+    if (ytMostPlayedCustomDateRange != null) this.ytMostPlayedCustomDateRange.value = ytMostPlayedCustomDateRange;
+    if (ytMostPlayedCustomisStartOfDay != null) this.ytMostPlayedCustomisStartOfDay.value = ytMostPlayedCustomisStartOfDay;
+
+    if (fontScaleLRC != null) this.fontScaleLRC = fontScaleLRC;
+    if (fontScaleLRCFull != null) this.fontScaleLRCFull = fontScaleLRCFull;
+
+    if (didSupportNamida != null) this.didSupportNamida = didSupportNamida;
+    if (canAskForBatteryOptimizations != null) this.canAskForBatteryOptimizations = canAskForBatteryOptimizations;
+    _writeToStorage();
   }
 
-  void selectTrackSearchFilterPreset(int? index) {
-    final presets = trackSearchFilterPresets.value;
-    if (presets.activeIndex == index) return;
-    final newPresets = presets.withActive(index);
-    trackSearchFilterPresets.save(newPresets);
+  void insertInList(
+    index, {
+    LibraryTab? libraryTab1,
+    String? youtubeVideoQualities1,
+    TagField? tagFieldsToEdit1,
+    HomePageItems? homePageItem1,
+  }) {
+    if (libraryTab1 != null) libraryTabs.insert(index, libraryTab1);
+    if (homePageItem1 != null) homePageItems.insert(index, homePageItem1);
+    if (youtubeVideoQualities1 != null) youtubeVideoQualities.insertSafe(index, youtubeVideoQualities1);
+    if (tagFieldsToEdit1 != null) tagFieldsToEdit.insertSafe(index, tagFieldsToEdit1);
+
+    _writeToStorage();
   }
 
-  /// saves the active filters as a new preset and selects it.
-  void addTrackSearchFilterPreset(String name) {
-    final presets = trackSearchFilterPresets.value;
-    if (!presets.canAdd) return;
-    final preset = TrackSearchFilterPreset(name: name, value: trackSearchFilter.value);
-    final newPresets = presets.withAdded(preset);
-    trackSearchFilterPresets.save(newPresets);
+  void removeFromList({
+    String? trackArtistsSeparator,
+    String? trackGenresSeparator,
+    String? trackArtistsSeparatorsBlacklist1,
+    String? trackGenresSeparatorsBlacklist1,
+    TrackSearchFilter? trackSearchFilter1,
+    List<TrackSearchFilter>? trackSearchFilterAll,
+    String? playlistSearchFilter1,
+    List<String>? playlistSearchFilterAll,
+    String? directoriesToScan1,
+    List<String>? directoriesToScanAll,
+    String? directoriesToExclude1,
+    List<String>? directoriesToExcludeAll,
+    LibraryTab? libraryTab1,
+    List<LibraryTab>? libraryTabsAll,
+    HomePageItems? homePageItem1,
+    List<HomePageItems>? homePageItemsAll,
+    MediaType? activeSearchMediaTypes1,
+    AlbumIdentifier? albumIdentifiers1,
+    List<AlbumIdentifier>? albumIdentifiersAll,
+    String? backupItemslist1,
+    List<String>? backupItemslistAll,
+    String? youtubeVideoQualities1,
+    List<String>? youtubeVideoQualitiesAll,
+    TagField? tagFieldsToEdit1,
+    List<TagField>? tagFieldsToEditAll,
+  }) {
+    if (trackArtistsSeparator != null) trackArtistsSeparators.remove(trackArtistsSeparator);
+    if (trackGenresSeparator != null) trackGenresSeparators.remove(trackGenresSeparator);
+    if (trackArtistsSeparatorsBlacklist1 != null) trackArtistsSeparatorsBlacklist.remove(trackArtistsSeparatorsBlacklist1);
+    if (trackGenresSeparatorsBlacklist1 != null) trackGenresSeparatorsBlacklist.remove(trackGenresSeparatorsBlacklist1);
+    if (trackSearchFilter1 != null) trackSearchFilter.remove(trackSearchFilter1);
+    if (trackSearchFilterAll != null) trackSearchFilterAll.loop((f) => trackSearchFilter.remove(f));
+    if (playlistSearchFilter1 != null) playlistSearchFilter.remove(playlistSearchFilter1);
+    if (playlistSearchFilterAll != null) {
+      playlistSearchFilterAll.loop((f) => playlistSearchFilter.remove(f));
+    }
+    if (directoriesToScan1 != null) directoriesToScan.remove(directoriesToScan1);
+    if (directoriesToScanAll != null) directoriesToScanAll.loop((f) => directoriesToScan.remove(f));
+    if (directoriesToExclude1 != null) directoriesToExclude.remove(directoriesToExclude1);
+    if (directoriesToExcludeAll != null) directoriesToExcludeAll.loop((f) => directoriesToExclude.remove(f));
+    if (libraryTab1 != null) libraryTabs.remove(libraryTab1);
+    if (libraryTabsAll != null) libraryTabsAll.loop((t) => libraryTabs.remove(t));
+    if (homePageItem1 != null) homePageItems.remove(homePageItem1);
+    if (homePageItemsAll != null) homePageItemsAll.loop((t) => homePageItems.remove(t));
+    if (activeSearchMediaTypes1 != null) activeSearchMediaTypes.remove(activeSearchMediaTypes1);
+    if (albumIdentifiers1 != null) albumIdentifiers.remove(albumIdentifiers1);
+    if (albumIdentifiersAll != null) albumIdentifiersAll.loop((t) => albumIdentifiers.remove(t));
+    if (backupItemslist1 != null) backupItemslist.remove(backupItemslist1);
+    if (backupItemslistAll != null) backupItemslistAll.loop((t) => backupItemslist.remove(t));
+    if (youtubeVideoQualities1 != null) youtubeVideoQualities.remove(youtubeVideoQualities1);
+    if (youtubeVideoQualitiesAll != null) youtubeVideoQualitiesAll.loop((t) => youtubeVideoQualities.remove(t));
+    if (tagFieldsToEdit1 != null) tagFieldsToEdit.remove(tagFieldsToEdit1);
+    if (tagFieldsToEditAll != null) tagFieldsToEditAll.loop((t) => tagFieldsToEdit.remove(t));
+
+    _writeToStorage();
   }
 
-  void renameTrackSearchFilterPreset(int index, String name) {
-    final presets = trackSearchFilterPresets.value;
-    final newPreset = presets.presets[index].copyWith(name: name);
-    final newPresets = presets.withReplaced(index, newPreset);
-    trackSearchFilterPresets.save(newPresets);
+  void updateTrackItemList(TrackTilePosition p, TrackTileItem i) {
+    trackItem[p] = i;
+    _writeToStorage();
   }
 
-  void removeTrackSearchFilterPreset(int index) {
-    final presets = trackSearchFilterPresets.value;
-    final newPresets = presets.withRemoved(index);
-    trackSearchFilterPresets.save(newPresets);
+  void updateQueueInsertion(QueueInsertionType type, QueueInsertion qi) {
+    queueInsertion[type] = qi;
+    _writeToStorage();
   }
 
-  void updateGroupSorting(MediaType media, SortChain<GroupSortType> sorting) {
-    final sortingMedia = _groupSortingMediaOf(media);
-    if (sortingMedia == null) return;
-    if (sorting == mediaGroupSorting.value[sortingMedia]) return;
-    mediaGroupSorting.update((map) => map[sortingMedia] = sorting);
+  void updateMediaItemsTrackSorting(MediaType media, List<SortType> allsorts) {
+    mediaItemsTrackSorting[media] = allsorts;
+    _writeToStorage();
   }
 
-  bool hasGroupSorting(MediaType media) => _groupSortingMediaOf(media) != null;
-
-  /// a media not sorted as a group gets [_kFallbackGroupSorting].
-  SortChain<GroupSortType> groupSortingOf(MediaType media) => _groupSortingIn(mediaGroupSorting.value, media);
-
-  SortChain<GroupSortType> groupSortingOfR(MediaType media) => _groupSortingIn(mediaGroupSorting.valueR, media);
-
-  static final _kFallbackGroupSorting = SortChain.of(const [GroupSortType.title]);
-
-  static SortChain<GroupSortType> _groupSortingIn(Map<MediaType, SortChain<GroupSortType>> map, MediaType media) {
-    final sortingMedia = _groupSortingMediaOf(media);
-    return map[sortingMedia] ?? _kFallbackGroupSorting;
+  void updateMediaItemsTrackSortingReverse(MediaType media, bool isReverse) {
+    mediaItemsTrackSortingReverse[media] = isReverse;
+    _writeToStorage();
   }
-
-  static MediaType? _groupSortingMediaOf(MediaType media) => switch (media) {
-    MediaType.album || MediaType.language || MediaType.playlist || MediaType.mood || MediaType.tag => media,
-    MediaType.artist || MediaType.albumArtist || MediaType.composer => MediaType.artist,
-    MediaType.genre || MediaType.style => MediaType.genre,
-    MediaType.track || MediaType.folder || MediaType.folderMusic || MediaType.folderVideo || MediaType.rating => null,
-  };
-
-  void updateActiveTrSearch({required bool tracks, required bool videos}) {
-    activeTrSearch.update(
-      (map) {
-        map[TrackTypeSearch.tr] = tracks;
-        map[TrackTypeSearch.v] = videos;
-      },
-    );
-  }
-
-  @override
-  Set<String> get sensitiveKeys => const {'webhookUrl'};
 
   @override
   String get filePath => AppPaths.SETTINGS;
 }
 
-/// stored tabs are collapsed to their group, so variants never produce duplicate tabs.
-class _LibraryTabGroupCodec extends _SettingsCodec<LibraryTab> {
-  const _LibraryTabGroupCodec();
-
-  @override
-  LibraryTab? decode(dynamic json) {
-    final tab = json is String ? LibraryTab.values.getEnum(json) : null;
-    return tab?.group;
-  }
-
-  @override
-  Object? encode(LibraryTab value) => value.name;
-}
-
-class _CountPerRowCodec extends _SettingsCodec<CountPerRow?> {
-  const _CountPerRowCodec();
-
-  @override
-  CountPerRow? decode(dynamic json) => CountPerRow.fromJsonValue(json);
-
-  @override
-  Object? encode(CountPerRow? value) => value?.rawValue;
-}
-
-class _DirectoryIndexCodec extends _SettingsCodec<DirectoryIndex> {
-  const _DirectoryIndexCodec();
-
-  @override
-  DirectoryIndex? decode(dynamic json) {
-    try {
-      return DirectoryIndex.fromMap(json);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  @override
-  Object? encode(DirectoryIndex value) => value.toMap();
-}
-
-// by claude
-class _ActiveTrackSorting {
-  final _SettingsMapKey<MediaType, SortChain<SortType>> _defaultSorting;
-  final _SettingsMapKey<MediaType, TrackSortPresets> _presets;
-
-  final sorting = Rx<Map<MediaType, SortChain<SortType>>>(const {});
-
-  _ActiveTrackSorting(this._defaultSorting, this._presets) {
-    _rebuild();
-    _defaultSorting.addListener(_rebuild);
-    _presets.addListener(_rebuild);
-  }
-
-  void _rebuild() {
-    final newSorting = <MediaType, SortChain<SortType>>{..._defaultSorting.value};
-    for (final e in _presets.value.entries) {
-      final preset = e.value.activePreset;
-      if (preset == null) continue;
-      newSorting[e.key] = preset.value;
-    }
-    if (mapEquals(newSorting, sorting.value)) return;
-    sorting.value = _ProtectedMap(newSorting);
-  }
-}
-
-class _ActiveTrackSearchFilter {
-  final _SettingsListKey<TrackSearchFilter> _defaultFilters;
-  final SettingsKey<TrackSearchFilterPresets> _presets;
-
-  final filters = Rx<List<TrackSearchFilter>>(const []);
-
-  _ActiveTrackSearchFilter(this._defaultFilters, this._presets) {
-    _rebuild();
-    _defaultFilters.addListener(_rebuild);
-    _presets.addListener(_rebuild);
-  }
-
-  void _rebuild() {
-    final presetFilters = _presets.value.activePreset?.value;
-    final newFilters = presetFilters ?? _defaultFilters.value;
-    if (listEquals(newFilters, filters.value)) return;
-    final protectedFilters = presetFilters == null ? newFilters : _ProtectedList(presetFilters);
-    filters.value = protectedFilters;
-  }
-}
-
-extension CountPerRowMapUtils on Map<LibraryTab, CountPerRow?> {
-  CountPerRow get(LibraryTab tab) {
-    final val = this[tab];
-    if (val == null || val.rawValue < 1) return CountPerRow.autoForTab(tab);
-    return val;
-  }
+extension _ListieMapper on Iterable<dynamic> {
+  List<T> toListy<T>() => whereType<T>().toList();
 }

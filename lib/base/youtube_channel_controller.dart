@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
-import 'package:youtipie/class/channels/channel_tab.dart';
+import 'package:youtipie/class/channels/channel_page_result.dart';
 import 'package:youtipie/class/channels/channel_tab_result.dart';
 import 'package:youtipie/class/execute_details.dart';
 import 'package:youtipie/class/stream_info_item/stream_info_item.dart';
+import 'package:youtipie/youtipie.dart';
 
 import 'package:namida/base/youtube_streams_manager.dart';
 import 'package:namida/controller/current_color.dart';
@@ -17,45 +18,13 @@ abstract class YoutubeChannelController<T extends StatefulWidget> extends State<
   String? get channelID;
 
   @override
-  List<StreamInfoItem>? get streamsList => channelVideoTab?.items.cast<StreamInfoItem>();
+  List<StreamInfoItem>? get streamsList => channelVideoTab?.items.cast();
 
   @override
   YoutiPieChannelTabResult? get listWrapper => channelVideoTab;
 
   @override
-  Color? get sortChipBGColor => CurrentColor.inst.color.withOpacityExt(0.5);
-
-  @override
-  YTStreamsNaturalOrder get streamsNaturalOrder {
-    final sorts = channelVideoTab?.itemsSort;
-    if (sorts == null || sorts.isEmpty) return YTStreamsNaturalOrder.newestFirst; // uploads are served newest first by default
-
-    final current = channelVideoTab?.customSort ?? sorts.firstWhereEff((e) => e.initiallySelected);
-    if (current == null) return YTStreamsNaturalOrder.newestFirst;
-
-    // -- youtube orders the chips as [latest, popular, oldest], titles are localized so the index is what can be matched.
-    final index = sorts.indexWhere((e) => e.token == current.token || e.title == current.title);
-    return switch (index) {
-      0 => YTStreamsNaturalOrder.newestFirst,
-      2 => YTStreamsNaturalOrder.oldestFirst,
-      _ => YTStreamsNaturalOrder.unknown,
-    };
-  }
-
-  @override
-  void onServerSortLoadingChange(bool isLoading) {
-    refreshState(
-      () {
-        isLoadingInitialStreams = isLoading;
-        if (isLoading) {
-          streamsPeakDates = null; // the list is fully replaced, old peaks dont belong to it anymore
-        } else {
-          final items = channelVideoTab?.items;
-          if (items != null) updatePeakDates(items.cast());
-        }
-      },
-    );
-  }
+  Color? get sortChipBGColor => CurrentColor.inst.color;
 
   @override
   void onSortChanged(void Function() fn) => refreshState(fn);
@@ -68,16 +37,27 @@ abstract class YoutubeChannelController<T extends StatefulWidget> extends State<
 
   YoutubeSubscription? channel;
   YoutiPieChannelTabResult? channelVideoTab;
-  ({DateTime oldest, DateTime newest, bool oldestIsApproximate})? streamsPeakDates;
+  ({DateTime oldest, DateTime newest})? streamsPeakDates;
 
   bool isLoadingInitialStreams = true;
 
-  late final Future<void> cachedStreamsLoad;
-
   @override
   void initState() {
+    final channelID = this.channelID;
+    if (channelID != null) {
+      final cachedChannelInfoV = YoutubeInfoController.channel.fetchChannelInfoSync(channelID)?.tabs.getVideosTab();
+      if (cachedChannelInfoV != null) {
+        final tabResultCache = YoutubeInfoController.channel.fetchChannelTabSync(channelId: channelID, tab: cachedChannelInfoV);
+        if (tabResultCache != null) {
+          channelVideoTab = tabResultCache;
+          isLoadingInitialStreams = false;
+          final st = tabResultCache.items;
+          updatePeakDates(st.cast());
+        }
+      }
+    }
+
     super.initState();
-    cachedStreamsLoad = _initValues();
   }
 
   @override
@@ -87,70 +67,40 @@ abstract class YoutubeChannelController<T extends StatefulWidget> extends State<
     super.dispose();
   }
 
-  Future<void> _initValues() async {
-    final channelID = this.channelID;
-    if (channelID != null) {
-      final tabResultCache = await YoutubeInfoController.channel.fetchChannelTabCache(channelId: channelID, tab: ChannelTab.videos);
-      final isVideosOnly = tabResultCache?.items.every((e) => e is StreamInfoItem) == true; // -- older youtipie cached the home tab for channels without a videos tab
-      if (tabResultCache != null && isVideosOnly) {
-        refreshState(
-          () {
-            channelVideoTab = tabResultCache;
-            isLoadingInitialStreams = false;
-            final st = tabResultCache.items;
-            updatePeakDates(st.cast());
-          },
-        );
-      }
-    }
-  }
-
-  /// Dates are parsed out of `x ago` texts, [oldestIsApproximate] tells if the oldest one is a guess.
+  /// TODO(youtipie): this is not really accurate
   void updatePeakDates(List<StreamInfoItem> streams) {
-    final current = streamsPeakDates;
-    int? oldest = current?.oldest.millisecondsSinceEpoch;
-    int? newest = current?.newest.millisecondsSinceEpoch;
-    bool oldestIsApproximate = current?.oldestIsApproximate ?? false;
-
-    for (final e in streams) {
-      final publishedAt = e.publishedAt;
-      final ms = publishedAt.date?.millisecondsSinceEpoch;
-      if (ms == null) continue;
-      if (oldest == null || ms < oldest) {
-        oldest = ms;
-        oldestIsApproximate = publishedAt.accurateDate == null;
+    int oldest = (streamsPeakDates?.oldest ?? DateTime.now()).millisecondsSinceEpoch;
+    int newest = (streamsPeakDates?.newest ?? DateTime(0)).millisecondsSinceEpoch;
+    streams.loop((e) {
+      final d = e.publishedAt.date;
+      if (d != null) {
+        final ms = d.millisecondsSinceEpoch;
+        if (ms < oldest) {
+          oldest = ms;
+        } else if (ms > newest) {
+          newest = ms;
+        }
       }
-      if (newest == null || ms > newest) newest = ms;
-    }
-
-    if (oldest == null || newest == null) return;
-    streamsPeakDates = (
-      oldest: DateTime.fromMillisecondsSinceEpoch(oldest),
-      newest: DateTime.fromMillisecondsSinceEpoch(newest),
-      oldestIsApproximate: oldestIsApproximate,
-    );
+    });
+    streamsPeakDates = (oldest: DateTime.fromMillisecondsSinceEpoch(oldest), newest: DateTime.fromMillisecondsSinceEpoch(newest));
   }
 
-  void onSuccessFetch() {}
+  Future<void> fetchChannelStreams(YoutiPieChannelPageResult channelPage, {bool forceRequest = false}) async {
+    final tab = channelPage.tabs.getVideosTab();
+    YoutiPieChannelTabResult? newResult;
+    final channelID = channelPage.id;
 
-  Future<void> fetchChannelStreams(String channelID, {bool forceRequest = false}) async {
-    final details = forceRequest ? ExecuteDetails.kForceRequest : null;
-    final currentTab = channelVideoTab;
-    final keepSort = currentTab?.channelId == channelID ? currentTab?.customSort : null; // keep the server sort the user picked
-    final newResult = await YoutubeInfoController.channel.fetchChannelTab(
-      channelId: channelID,
-      tab: ChannelTab.videos,
-      sort: keepSort,
-      details: details,
-    );
-    if (newResult != null) {
-      // -- would have prevented re-assigning if first video was the same, it would help check any deleted videos too
-      // -- but data like viewsCount will not be updated sadly.
+    if (tab != null) {
+      final details = forceRequest ? ExecuteDetails.forceRequest() : null;
+      newResult = await YoutubeInfoController.channel.fetchChannelTab(channelId: channelID, tab: tab, details: details);
+      if (newResult != null) {
+        // -- would have prevented re-assigning if first video was the same, it would help check any deleted videos too
+        // -- but data like viewsCount will not be updated sadly.
 
-      final st = newResult.items;
-      updatePeakDates(st.cast());
-      YoutubeSubscriptionsController.inst.refreshLastFetchedTime(channelID);
-      onSuccessFetch();
+        final st = newResult.items;
+        updatePeakDates(st.cast());
+        YoutubeSubscriptionsController.inst.refreshLastFetchedTime(channelID);
+      }
     }
 
     if (channelID == channel?.channelID) {

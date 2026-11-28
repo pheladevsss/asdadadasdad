@@ -4,36 +4,17 @@ import 'dart:collection';
 import 'package:namida/class/track.dart';
 import 'package:namida/core/utils.dart';
 
-class LibraryItemMap extends LibraryItemMapRaw<String> {
+class LibraryItemMap {
   LibraryItemMap()
-    : super(
-        equals: (item1, item2) => item1.toLowerCase() == item2.toLowerCase(),
-        hashCode: (p0) => p0.toLowerCase().hashCode,
-      );
-}
-
-class LibraryItemMapRaw<K> {
-  LibraryItemMapRaw({
-    required bool Function(K, K) equals,
-    required int Function(K)? hashCode,
-  }) : _rxMap = LinkedHashMap<K, List<Track>>(
-         equals: equals,
-         hashCode: hashCode,
-       ).obs;
-
-  RxBaseCore<LinkedHashMap<K, List<Track>>> get rx => _rxMap;
+      : _value = LinkedHashMap<String, List<Track>>(equals: (item1, item2) => item1.toLowerCase() == item2.toLowerCase(), hashCode: (p0) => p0.toLowerCase().hashCode).obs;
 
   // -- never use `HashMap`, its unsorted nature messes up lists sorting.
-  final Rx<LinkedHashMap<K, List<Track>>> _rxMap;
-  LinkedHashMap<K, List<Track>> get value => _rxMap.value;
-  LinkedHashMap<K, List<Track>> get valueR => _rxMap.valueR;
-  void refresh() => _rxMap.refresh();
+  final Rx<LinkedHashMap<String, List<Track>>> _value;
+  LinkedHashMap<String, List<Track>> get value => _value.value;
+  LinkedHashMap<String, List<Track>> get valueR => _value.valueR;
+  void refresh() => _value.refresh();
   void clear() {
-    _rxMap.value.clear();
+    _value.value.clear();
     refresh();
-  }
-
-  void update(LibraryItemMapRaw<K> other) {
-    _rxMap.value = other.value;
   }
 }

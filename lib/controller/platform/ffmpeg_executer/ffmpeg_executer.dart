@@ -1,13 +1,13 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:ffmpeg_kit_extended_flutter/ffmpeg_kit_extended_flutter.dart';
-import 'package:queue/queue.dart';
+import 'package:ffmpeg_kit_flutter_min/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_min/ffmpeg_kit_config.dart';
+import 'package:ffmpeg_kit_flutter_min/ffprobe_kit.dart';
+import 'package:path/path.dart' as p;
 
-import 'package:namida/class/file_parts.dart';
-import 'package:namida/class/media_info.dart';
-import 'package:namida/core/extensions.dart';
+import 'package:namida/controller/platform/base.dart';
 
+part 'ffmpeg_executer_android.dart';
 part 'ffmpeg_executer_base.dart';
-part 'ffmpeg_executer_ffi.dart';
+part 'ffmpeg_executer_windows.dart';

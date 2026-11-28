@@ -1,60 +1,22 @@
-import 'dart:io';
-
-import 'package:namida/core/extensions.dart';
-
 class DownloadTaskFilename {
-  static final int _fullPathLimit = Platform.isWindows
-      ? 258
-      : Platform.isMacOS || Platform.isIOS
-      ? 1024
-      : 4096;
-
-  static const _kInvalidFilenameChars = r'*#\$|/\\!^:"\?%<>\u2F38\u2044\u29F8';
-
-  /// control characters are valid in file names everywhere except windows.
-  static final RegExp cleanupFilenameRegex = RegExp(Platform.isWindows ? '[$_kInvalidFilenameChars' r'\x00-\x1F]' : '[$_kInvalidFilenameChars]', caseSensitive: false);
-  static String badCharactersIn(String filename) => filename.split('').where(cleanupFilenameRegex.hasMatch).toSet().join();
-  static String cleanupFilename(String filename, {required String parentDirPath}) {
-    final cleaned = filename.replaceAll(cleanupFilenameRegex, '_');
-    final maxLength = 255.withMaximum(_fullPathLimit - parentDirPath.length);
-    if (cleaned.length <= maxLength) return cleaned;
-    final dotIndex = cleaned.lastIndexOf('.');
-    final ext = dotIndex > 0 ? cleaned.substring(dotIndex) : '';
-    if (ext.length >= maxLength) return cleaned.substring(0, maxLength);
-    return '${cleaned.substring(0, maxLength - ext.length)}$ext';
-  }
-
-  /// `name.ext` -> `name (number).ext`, trimming the name if needed to keep the suffix within limits.
-  static String withNumberSuffix(String filename, int number, {required String parentDirPath}) {
-    final dotIndex = filename.lastIndexOf('.');
-    final base = dotIndex > 0 ? filename.substring(0, dotIndex) : filename;
-    final ext = dotIndex > 0 ? filename.substring(dotIndex) : '';
-    final suffix = ' ($number)';
-    final maxBaseLength = (255.withMaximum(_fullPathLimit - parentDirPath.length) - ext.length - suffix.length).withMinimum(0);
-    final trimmedBase = base.length > maxBaseLength ? base.substring(0, maxBaseLength) : base;
-    return '$trimmedBase$suffix$ext';
-  }
-
-  static int _numberKey = 0;
-
   String filename;
-  final String key;
+  late String key;
+  late int _uniqueKey;
 
-  static DownloadTaskFilename create({
+  DownloadTaskFilename.create({
     required String initialFilename,
-  }) => DownloadTaskFilename._(
-    filename: initialFilename,
-    key: _createKey(),
-  );
+  }) : filename = initialFilename {
+    _uniqueKey = hashCode ^ DateTime.now().microsecondsSinceEpoch.hashCode;
+    key = _uniqueKey.toString();
+  }
 
   DownloadTaskFilename._({
     required this.filename,
     required String? key,
-  }) : this.key = key ?? _createKey();
-
-  DownloadTaskFilename copyWithNewName(String newFilename) => DownloadTaskFilename._(filename: newFilename, key: key);
-
-  static String _createKey() => ((_numberKey++).hashCode ^ DateTime.now().microsecondsSinceEpoch.hashCode).toString();
+  }) {
+    this._uniqueKey = (key == null ? null : int.tryParse(key)) ?? (hashCode ^ DateTime.now().microsecondsSinceEpoch);
+    this.key = _uniqueKey.toString();
+  }
 
   @override
   String toString() => filename;
@@ -79,14 +41,6 @@ class DownloadTaskFilename {
       key: null,
     );
   }
-
-  @override
-  bool operator ==(other) {
-    return other is DownloadTaskFilename && key == other.key;
-  }
-
-  @override
-  int get hashCode => key.hashCode;
 }
 
 class DownloadTaskVideoId {
@@ -97,9 +51,7 @@ class DownloadTaskVideoId {
   });
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other is! DownloadTaskVideoId) return false;
+  bool operator ==(covariant DownloadTaskVideoId other) {
     return videoId == other.videoId;
   }
 
@@ -119,30 +71,28 @@ class DownloadTaskGroupName {
 
   static String _sanitize(String name) {
     int charsToRemove = 0;
-    // -- remove all starting dots ..
-    const dotCode = 0x2E;
-    for (final code in name.codeUnits) {
-      if (code != dotCode) break;
-      charsToRemove++;
-    }
-    String finalName = name;
-    if (charsToRemove > 0) {
-      if (charsToRemove >= finalName.length) {
-        finalName = '';
+    for (int i = 0; i < name.length; i++) {
+      var c = name[i];
+      if (c == '.') {
+        charsToRemove++;
       } else {
-        finalName = name.substring(charsToRemove);
+        break;
       }
     }
-    finalName = finalName.replaceAll(DownloadTaskFilename.cleanupFilenameRegex, '_');
-    return finalName;
+    if (charsToRemove > 0) {
+      if (charsToRemove >= name.length) {
+        return '';
+      } else {
+        return name.substring(charsToRemove);
+      }
+    }
+    return name;
   }
 
   const DownloadTaskGroupName.defaulty() : groupName = '';
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other is! DownloadTaskGroupName) return false;
+  bool operator ==(covariant DownloadTaskGroupName other) {
     return groupName == other.groupName;
   }
 

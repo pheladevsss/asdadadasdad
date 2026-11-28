@@ -8,26 +8,13 @@
 # The following line activates a set of recommended lints for Flutter apps,
 # packages, and plugins designed to encourage good coding practices.
 analyzer:
-  # plugins:
-  #   - custom_lint
+  plugins:
+    - custom_lint
   errors:
-    invalid_use_of_protected_member: error
     unnecessary_this: ignore
     use_string_in_part_of_directives: ignore
-  exclude:
-    - build/**
-    - android/**
-    - ios/**
-    - windows/**
-    - macos/**
-    - linux/**
-    - external/ffmpeg_build/**
 
-formatter:
-  trailing_commas: preserve
-  page_width: 180
-
-# custom_lint:
+custom_lint:
 
 include: package:flutter_lints/flutter.yaml
 
@@ -44,9 +31,9 @@ linter:
   # `// ignore_for_file: name_of_lint` syntax on the line or in the file
   # producing the lint.
   rules:
-    prefer_const_constructors: true
-    prefer_const_literals_to_create_immutables: true
-    prefer_const_declarations: true
+    - prefer_const_constructors: true
+    - prefer_const_literals_to_create_immutables: true
+    - prefer_const_declarations: true
     # avoid_print: false  # Uncomment to disable the `avoid_print` rule
     # prefer_single_quotes: true  # Uncomment to enable the `prefer_single_quotes` rule
 # Additional information about this file can be found at

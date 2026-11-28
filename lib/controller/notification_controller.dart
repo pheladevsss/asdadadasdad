@@ -4,7 +4,6 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'package:namida/controller/json_to_history_parser.dart';
 import 'package:namida/controller/platform/base.dart';
-import 'package:namida/controller/platform/permission_manager/permission_manager.dart';
 import 'package:namida/controller/settings_controller.dart';
 import 'package:namida/core/constants.dart';
 import 'package:namida/core/enums.dart';
@@ -16,12 +15,9 @@ class NotificationManager {
   const NotificationManager._();
 
   static NotificationManager _platform() {
-    return NamidaPlatformBuilder.initValue(
-      android: const NotificationManager._(),
-      ios: const _NotificationManagerSuppressed._(),
-      windows: const _NotificationManagerSuppressed._(),
-      linux: const _NotificationManagerSuppressed._(),
-      macos: const _NotificationManagerSuppressed._(),
+    return NamidaPlatformBuilder.init(
+      android: () => const NotificationManager._(),
+      windows: () => const _NotificationManagerSuppressed._(),
     );
   }
 
@@ -37,43 +33,22 @@ class NotificationManager {
   static const _youtubeDownloadChannelName = 'Downloads';
   static const _youtubeDownloadChannelDescription = 'Downlaod content from youtube';
 
-  static const _serverCachePayload = 'server_cache';
-  static const _serverCacheTag = 'server_cache';
-
-  /// requested once a notification is about to be shown, see [ensurePermissionGranted].
-  static const _darwinInitializationSettings = DarwinInitializationSettings(
-    requestAlertPermission: false,
-    requestBadgePermission: false,
-    requestSoundPermission: false,
-  );
-
   static Future<bool?> init() {
     final didInit = _flutterLocalNotificationsPlugin.initialize(
-      settings: InitializationSettings(
-        android: const AndroidInitializationSettings('ic_stat_musicnote'),
+      InitializationSettings(
+        android: AndroidInitializationSettings('ic_stat_musicnote'),
         windows: WindowsInitializationSettings(
           appName: 'Namida',
           appUserModelId: 'namidaco.namida.notification',
           guid: '51435cfe-f7be-4a73-82c1-50d53a8e7ae6',
-          iconPath: AppPaths.NAMIDA_LOGO_LAYER,
+          iconPath: AppPaths.NAMIDA_LOGO_MONET,
         ),
-        linux: const LinuxInitializationSettings(
-          defaultActionName: 'namidaco.namida.notification',
-        ),
-        iOS: _darwinInitializationSettings,
-        macOS: _darwinInitializationSettings,
       ),
       onDidReceiveBackgroundNotificationResponse: _onDidReceiveLocalNotification,
       onDidReceiveNotificationResponse: _onDidReceiveLocalNotification,
     );
     _flutterLocalNotificationsPlugin.cancelAll();
     return didInit;
-  }
-
-  Future<void> ensurePermissionGranted() async {
-    try {
-      await PermissionManager.platform.requestNotificationsPermission();
-    } catch (_) {}
   }
 
   static void mediaNotification({
@@ -90,10 +65,10 @@ class NotificationManager {
     final pic = imagePath == null ? null : FilePathAndroidBitmap(imagePath);
 
     _flutterLocalNotificationsPlugin.show(
-      id: id,
-      title: title,
-      body: subtitle,
-      notificationDetails: NotificationDetails(
+      id,
+      title,
+      subtitle,
+      NotificationDetails(
         android: AndroidNotificationDetails(
           '$id',
           'media',
@@ -125,9 +100,6 @@ class NotificationManager {
     );
   }
 
-  /// false when [downloadYoutubeNotification] shows nothing, its title & image don't need to be fetched.
-  bool get postsDownloadProgress => true;
-
   void downloadYoutubeNotification({
     required DownloadTaskFilename filenameWrapper,
     required String title,
@@ -156,7 +128,7 @@ class NotificationManager {
   }
 
   Future<void> removeDownloadingYoutubeNotification({required DownloadTaskFilename filenameWrapper}) async {
-    await _flutterLocalNotificationsPlugin.cancel(id: _youtubeDownloadID, tag: filenameWrapper.key);
+    await _flutterLocalNotificationsPlugin.cancel(_youtubeDownloadID, tag: filenameWrapper.key);
   }
 
   void doneDownloadingYoutubeNotification({
@@ -167,7 +139,7 @@ class NotificationManager {
     String? imagePath,
   }) async {
     final key = filenameWrapper.key;
-    await _flutterLocalNotificationsPlugin.cancel(id: _youtubeDownloadID, tag: key);
+    await _flutterLocalNotificationsPlugin.cancel(_youtubeDownloadID, tag: key);
     _createNotification(
       id: _youtubeDownloadID,
       title: videoTitle,
@@ -183,60 +155,12 @@ class NotificationManager {
     );
   }
 
-  void serverCacheNotification({
-    required String title,
-    required String Function(String progressText) subtitle,
-    required int progress,
-    required int total,
-    required DateTime displayTime,
-    required bool isRunning,
-  }) {
-    _createProgressNotification(
-      id: _youtubeDownloadID,
-      progress: progress,
-      maxProgress: total,
-      title: title,
-      subtitle: subtitle,
-      channelName: _youtubeDownloadChannelName,
-      channelDescription: _youtubeDownloadChannelDescription,
-      payload: _serverCachePayload,
-      isInBytes: true,
-      tag: _serverCacheTag,
-      displayTime: displayTime,
-      ongoing: isRunning,
-    );
-  }
-
-  Future<void> removeServerCacheNotification() async {
-    await _flutterLocalNotificationsPlugin.cancel(id: _youtubeDownloadID, tag: _serverCacheTag);
-  }
-
-  void doneServerCacheNotification({
-    required String title,
-    required String subtitle,
-    required bool failed,
-  }) async {
-    await removeServerCacheNotification();
-    _createNotification(
-      id: _youtubeDownloadID,
-      title: title,
-      body: subtitle,
-      subText: failed ? 'error' : '100% ✓',
-      channelName: _youtubeDownloadChannelName,
-      channelDescription: _youtubeDownloadChannelDescription,
-      payload: _serverCachePayload,
-      isInBytes: false,
-      tag: _serverCacheTag,
-      displayTime: DateTime.now(),
-    );
-  }
-
-  void importHistoryNotification(String title, int parsed, int total, DateTime displayTime) {
+  void importHistoryNotification(int parsed, int total, DateTime displayTime) {
     _createProgressNotification(
       id: _historyImportID,
       progress: parsed,
       maxProgress: total,
-      title: title,
+      title: 'Importing History',
       subtitle: (progressText) => progressText,
       channelName: _historyImportChannelName,
       channelDescription: _historyImportChannelDescription,
@@ -246,29 +170,15 @@ class NotificationManager {
     );
   }
 
-  void doneImportingHistoryNotification(String title, String resultsText) {
+  void doneImportingHistoryNotification(int totalParsed, int totalAdded) {
     _createNotification(
       id: _historyImportID,
-      title: title,
-      body: resultsText,
+      title: 'Done importing history',
+      body: '${totalParsed.formatDecimal()} parsed, ${totalAdded.formatDecimal()} added',
       channelName: _historyImportChannelName,
       channelDescription: _historyImportChannelDescription,
       subText: '100% ✓',
       payload: _historyImportPayload,
-      isInBytes: false,
-      displayTime: DateTime.now(),
-    );
-  }
-
-  void failedImportingHistoryNotification(String title, String error) {
-    _createNotification(
-      id: _historyImportID,
-      title: title,
-      body: error,
-      channelName: _historyImportChannelName,
-      channelDescription: _historyImportChannelDescription,
-      subText: 'error',
-      payload: '',
       isInBytes: false,
       displayTime: DateTime.now(),
     );
@@ -295,10 +205,10 @@ class NotificationManager {
   }) {
     final pic = imagePath == null ? null : BigPictureStyleInformation(FilePathAndroidBitmap(imagePath));
     _flutterLocalNotificationsPlugin.show(
-      id: id,
-      title: title,
-      body: body,
-      notificationDetails: NotificationDetails(
+      id,
+      title,
+      body,
+      NotificationDetails(
         android: AndroidNotificationDetails(
           '$id',
           channelName,
@@ -343,10 +253,10 @@ class NotificationManager {
     final pic = imagePath == null ? null : FilePathAndroidBitmap(imagePath);
 
     _flutterLocalNotificationsPlugin.show(
-      id: id,
-      title: title,
-      body: subtitle(sub),
-      notificationDetails: NotificationDetails(
+      id,
+      title,
+      subtitle(sub),
+      NotificationDetails(
         android: AndroidNotificationDetails(
           '$id',
           channelName,
@@ -383,9 +293,6 @@ class _NotificationManagerSuppressed extends NotificationManager {
   DownloadNotifications get _downloadNotifications => settings.youtube.downloadNotifications.value;
 
   @override
-  bool get postsDownloadProgress => false;
-
-  @override
   void downloadYoutubeNotification({
     required DownloadTaskFilename filenameWrapper,
     required String title,
@@ -419,34 +326,7 @@ class _NotificationManagerSuppressed extends NotificationManager {
   }
 
   @override
-  void serverCacheNotification({
-    required String title,
-    required String Function(String progressText) subtitle,
-    required int progress,
-    required int total,
-    required DateTime displayTime,
-    required bool isRunning,
-  }) {
-    return;
-  }
-
-  @override
-  void doneServerCacheNotification({
-    required String title,
-    required String subtitle,
-    required bool failed,
-  }) async {
-    if (_downloadNotifications == DownloadNotifications.disableAll) return;
-    if (_downloadNotifications == DownloadNotifications.showFailedOnly && !failed) return;
-    super.doneServerCacheNotification(
-      title: title,
-      subtitle: subtitle,
-      failed: failed,
-    );
-  }
-
-  @override
-  void importHistoryNotification(String title, int parsed, int total, DateTime displayTime) {
+  void importHistoryNotification(int parsed, int total, DateTime displayTime) {
     return;
   }
 }

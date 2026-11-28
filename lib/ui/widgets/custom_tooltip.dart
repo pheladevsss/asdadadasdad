@@ -10,8 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
-import 'package:namida/core/extensions.dart';
-
 /// Signature for when a tooltip is triggered.
 typedef TooltipTriggeredCallback = void Function();
 
@@ -171,7 +169,6 @@ class Tooltip extends StatefulWidget {
     this.message,
     this.richMessage,
     this.height,
-    this.constraints,
     this.padding,
     this.margin,
     this.verticalOffset,
@@ -187,14 +184,13 @@ class Tooltip extends StatefulWidget {
     this.triggerMode,
     this.enableFeedback,
     this.onTriggered,
-    this.ignorePointer,
     this.child,
   }) : assert(
-         richMessage == null || textStyle == null,
-         'If `richMessage` is specified, `textStyle` will have no effect. '
-         'If you wish to provide a `textStyle` for a rich tooltip, add the '
-         '`textStyle` directly to the `richMessage` InlineSpan.',
-       );
+          richMessage == null || textStyle == null,
+          'If `richMessage` is specified, `textStyle` will have no effect. '
+          'If you wish to provide a `textStyle` for a rich tooltip, add the '
+          '`textStyle` directly to the `richMessage` InlineSpan.',
+        );
 
   final bool enabled;
 
@@ -212,14 +208,6 @@ class Tooltip extends StatefulWidget {
   ///
   /// If the [child] is null, then this is the tooltip's intrinsic height.
   final double? height;
-
-  /// Constrains the size of the [Tooltip]'s message.
-  ///
-  /// If null, then the [TooltipThemeData.constraints] of the ambient [ThemeData.tooltipTheme]
-  /// will be used. If that is also null, then a default value will be picked based on the current
-  /// platform. For desktop platforms, the default value is `BoxConstraints(minHeight: 24.0)`,
-  /// while for mobile platforms the default value is `BoxConstraints(minHeight: 32.0)`.
-  final BoxConstraints? constraints;
 
   /// The amount of space by which to inset the tooltip's [child].
   ///
@@ -365,17 +353,6 @@ class Tooltip extends StatefulWidget {
   /// or after a long press when [triggerMode] is [TooltipTriggerMode.longPress].
   final TooltipTriggeredCallback? onTriggered;
 
-  /// Whether this tooltip should be invisible to hit testing.
-  ///
-  /// If no value is passed, pointer events are ignored unless the tooltip has a
-  /// [richMessage] instead of a [message].
-  ///
-  /// See also:
-  ///
-  /// * [IgnorePointer], for more information about how pointer events are
-  /// handled or ignored.
-  final bool? ignorePointer;
-
   static final List<TooltipState> _openedTooltips = <TooltipState>[];
 
   /// Dismiss all of the tooltips that are currently shown on the screen,
@@ -402,22 +379,18 @@ class Tooltip extends StatefulWidget {
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
-    properties.add(
-      StringProperty(
-        'message',
-        message?.call(),
-        showName: message == null,
-        defaultValue: message == null ? null : kNoDefaultValue,
-      ),
-    );
-    properties.add(
-      StringProperty(
-        'richMessage',
-        richMessage?.call().toPlainText(),
-        showName: richMessage == null,
-        defaultValue: richMessage == null ? null : kNoDefaultValue,
-      ),
-    );
+    properties.add(StringProperty(
+      'message',
+      message?.call(),
+      showName: message == null,
+      defaultValue: message == null ? null : kNoDefaultValue,
+    ));
+    properties.add(StringProperty(
+      'richMessage',
+      richMessage?.call().toPlainText(),
+      showName: richMessage == null,
+      defaultValue: richMessage == null ? null : kNoDefaultValue,
+    ));
     properties.add(DoubleProperty('height', height, defaultValue: null));
     properties.add(DiagnosticsProperty<EdgeInsetsGeometry>('padding', padding, defaultValue: null));
     properties.add(DiagnosticsProperty<EdgeInsetsGeometry>('margin', margin, defaultValue: null));
@@ -476,14 +449,6 @@ class TooltipState extends State<Tooltip> with SingleTickerProviderStateMixin {
       reverseDuration: _fadeOutDuration,
       vsync: this,
     )..addStatusListener(_handleStatusChanged);
-  }
-
-  CurvedAnimation? _backingOverlayAnimation;
-  CurvedAnimation get _overlayAnimation {
-    return _backingOverlayAnimation ??= CurvedAnimation(
-      parent: _controller,
-      curve: Curves.fastOutSlowIn,
-    );
   }
 
   LongPressGestureRecognizer? _longPressRecognizer;
@@ -792,22 +757,20 @@ class TooltipState extends State<Tooltip> with SingleTickerProviderStateMixin {
 
     final (TextStyle defaultTextStyle, BoxDecoration defaultDecoration) = switch (Theme.of(context)) {
       ThemeData(brightness: Brightness.dark, :final TextTheme textTheme, :final TargetPlatform platform) => (
-        textTheme.bodyMedium!.copyWith(color: Colors.black, fontSize: _getDefaultFontSize(platform)),
-        BoxDecoration(color: Colors.white.withOpacityExt(0.9), borderRadius: const BorderRadius.all(Radius.circular(4))),
-      ),
+          textTheme.bodyMedium!.copyWith(color: Colors.black, fontSize: _getDefaultFontSize(platform)),
+          BoxDecoration(color: Colors.white.withValues(alpha: 0.9), borderRadius: const BorderRadius.all(Radius.circular(4))),
+        ),
       ThemeData(brightness: Brightness.light, :final TextTheme textTheme, :final TargetPlatform platform) => (
-        textTheme.bodyMedium!.copyWith(color: Colors.white, fontSize: _getDefaultFontSize(platform)),
-        BoxDecoration(color: Colors.grey[700]!.withOpacityExt(0.9), borderRadius: const BorderRadius.all(Radius.circular(4))),
-      ),
+          textTheme.bodyMedium!.copyWith(color: Colors.white, fontSize: _getDefaultFontSize(platform)),
+          BoxDecoration(color: Colors.grey[700]!.withValues(alpha: 0.9), borderRadius: const BorderRadius.all(Radius.circular(4))),
+        ),
     };
 
     final TooltipThemeData tooltipTheme = _tooltipTheme;
-    final BoxConstraints defaultConstraints = BoxConstraints(
-      minHeight: widget.height ?? tooltipTheme.constraints?.minHeight ?? _getDefaultTooltipHeight(),
-    );
     final _TooltipOverlay overlayChild = _TooltipOverlay(
+      excludeFromSemantics: widget.excludeFromSemantics ?? _tooltipTheme.excludeFromSemantics ?? _defaultExcludeFromSemantics,
       richMessage: widget.richMessage?.call() ?? TextSpan(text: widget.message?.call()),
-      constraints: widget.constraints ?? tooltipTheme.constraints ?? defaultConstraints,
+      height: widget.height ?? tooltipTheme.height ?? _getDefaultTooltipHeight(),
       padding: widget.padding ?? tooltipTheme.padding ?? _getDefaultPadding(),
       margin: widget.margin ?? tooltipTheme.margin ?? _defaultMargin,
       onEnter: _handleMouseEnter,
@@ -815,11 +778,10 @@ class TooltipState extends State<Tooltip> with SingleTickerProviderStateMixin {
       decoration: widget.decoration ?? tooltipTheme.decoration ?? defaultDecoration,
       textStyle: widget.textStyle ?? tooltipTheme.textStyle ?? defaultTextStyle,
       textAlign: widget.textAlign ?? tooltipTheme.textAlign ?? _defaultTextAlign,
-      animation: _overlayAnimation,
+      animation: CurvedAnimation(parent: _controller, curve: Curves.fastOutSlowIn),
       target: target,
       verticalOffset: widget.verticalOffset ?? tooltipTheme.verticalOffset ?? _defaultVerticalOffset,
       preferBelow: widget.preferBelow ?? tooltipTheme.preferBelow ?? _defaultPreferBelow,
-      ignorePointer: widget.ignorePointer ?? widget.message != null,
     );
 
     return SelectionContainer.maybeOf(context) == null ? overlayChild : SelectionContainer.disabled(child: overlayChild);
@@ -839,7 +801,6 @@ class TooltipState extends State<Tooltip> with SingleTickerProviderStateMixin {
     _tapRecognizer?.dispose();
     _timer?.cancel();
     _backingController?.dispose();
-    _backingOverlayAnimation?.dispose();
     super.dispose();
   }
 
@@ -854,11 +815,7 @@ class TooltipState extends State<Tooltip> with SingleTickerProviderStateMixin {
     }
     assert(debugCheckHasOverlay(context));
 
-    final bool excludeFromSemantics = widget.excludeFromSemantics ?? _tooltipTheme.excludeFromSemantics ?? _defaultExcludeFromSemantics;
-    Widget result = Semantics(
-      tooltip: excludeFromSemantics ? null : _buildTooltipMessage(),
-      child: widget.child,
-    );
+    Widget? result = widget.child;
 
     // Only check for gestures if tooltip should be visible.
     if (_visible) {
@@ -926,46 +883,45 @@ class _TooltipPositionDelegate extends SingleChildLayoutDelegate {
 
 class _TooltipOverlay extends StatelessWidget {
   const _TooltipOverlay({
+    required this.height,
     required this.richMessage,
-    required this.constraints,
+    required this.excludeFromSemantics,
     this.padding,
     this.margin,
     this.decoration,
-    required this.textStyle,
-    required this.textAlign,
+    this.textStyle,
+    this.textAlign,
     required this.animation,
     required this.target,
     required this.verticalOffset,
     required this.preferBelow,
-    required this.ignorePointer,
     this.onEnter,
     this.onExit,
   });
 
   final InlineSpan richMessage;
-  final BoxConstraints constraints;
+  final double height;
+  final bool excludeFromSemantics;
   final EdgeInsetsGeometry? padding;
   final EdgeInsetsGeometry? margin;
   final Decoration? decoration;
-  final TextStyle textStyle;
-  final TextAlign textAlign;
+  final TextStyle? textStyle;
+  final TextAlign? textAlign;
   final Animation<double> animation;
   final Offset target;
   final double verticalOffset;
   final bool preferBelow;
   final PointerEnterEventListener? onEnter;
   final PointerExitEventListener? onExit;
-  final bool ignorePointer;
 
   @override
   Widget build(BuildContext context) {
     Widget result = FadeTransition(
       opacity: animation,
       child: ConstrainedBox(
-        constraints: constraints,
+        constraints: BoxConstraints(minHeight: height),
         child: DefaultTextStyle(
-          style: textStyle,
-          textAlign: textAlign,
+          style: Theme.of(context).textTheme.bodyMedium!,
           child: Semantics(
             container: true,
             child: Container(
@@ -1001,8 +957,8 @@ class _TooltipOverlay extends StatelessWidget {
           verticalOffset: verticalOffset,
           preferBelow: preferBelow,
         ),
-        child: IgnorePointer(
-          ignoring: ignorePointer,
+        child: Semantics(
+          tooltip: excludeFromSemantics ? null : richMessage.toPlainText(),
           child: result,
         ),
       ),

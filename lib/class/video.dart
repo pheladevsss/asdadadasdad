@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:namida/class/folder.dart';
 import 'package:namida/class/track.dart';
+import 'package:namida/core/constants.dart';
 import 'package:namida/core/extensions.dart';
 
 /// used for stats.
@@ -44,13 +47,13 @@ class YoutubeVideoHistory {
   }
 
   Map<String, dynamic> toJson() {
-    return <String, dynamic>{
-      'id': id,
-      'title': title,
-      'channel': channel,
-      'channelUrl': channelUrl,
-      'watches': watches.map((e) => e.toJson()).toFixedList(),
-    };
+    final Map<String, dynamic> data = <String, dynamic>{};
+    data['id'] = id;
+    data['title'] = title;
+    data['channel'] = channel;
+    data['channelUrl'] = channelUrl;
+    data['watches'] = watches;
+    return data;
   }
 }
 
@@ -92,7 +95,7 @@ class YTWatch {
   }
 
   @override
-  int get hashCode => Object.hash(dateMSNull, isYTMusic);
+  int get hashCode => dateMSNull.hashCode ^ isYTMusic.hashCode;
 }
 
 class NamidaVideo {
@@ -168,7 +171,7 @@ class NamidaVideo {
 
   @override
   int get hashCode {
-    return Object.hash(path, ytID, height, width, sizeInBytes, frameratePrecise, creationTimeMS);
+    return path.hashCode ^ ytID.hashCode ^ height.hashCode ^ width.hashCode ^ sizeInBytes.hashCode ^ frameratePrecise.hashCode ^ creationTimeMS.hashCode;
   }
 
   @override
@@ -178,35 +181,28 @@ class NamidaVideo {
 }
 
 extension NamidaVideoUtils on NamidaVideo {
-  /// ffprobe can report a stream timebase (ex: 90000) instead of an actual framerate.
-  static const maxSaneFramerate = 480;
-
-  bool get hasSaneFramerate => framerate <= maxSaneFramerate;
-
-  bool get isNetwork => path.startsWith('http');
-
   String framerateText([int displayAbove = 30]) {
     final videoFramerate = framerate;
-    return videoFramerate > displayAbove && videoFramerate <= maxSaneFramerate ? videoFramerate.toString() : '';
+    return videoFramerate > displayAbove ? videoFramerate.toString() : '';
   }
 
   int get framerate => frameratePrecise.round();
 
-  // Future<String> pathToImage() async {
-  //   final isLocal = ytID == null;
-  //   final dir = isLocal ? AppDirs.THUMBNAILS : AppDirs.YT_THUMBNAILS;
-  //   final idOrFileNameWOExt = ytID ?? path.getFilenameWOExt;
+  String get pathToImage {
+    final isLocal = ytID == null;
+    final dir = isLocal ? AppDirs.THUMBNAILS : AppDirs.YT_THUMBNAILS;
+    final idOrFileNameWOExt = ytID ?? path.getFilenameWOExt;
 
-  //   String getPath(String prefix) => "$dir$prefix$idOrFileNameWOExt.png";
+    String getPath(String prefix) => "$dir$prefix$idOrFileNameWOExt.png";
 
-  //   if (!isLocal) {
-  //     final path = getPath('');
-  //     if (await File(path).exists()) {
-  //       return path;
-  //     }
-  //   }
-  //   return getPath('EXT_');
-  // }
+    if (!isLocal) {
+      final path = getPath('');
+      if (File(path).existsSync()) {
+        return path;
+      }
+    }
+    return getPath('EXT_');
+  }
 }
 
 class Video extends Track {
@@ -214,15 +210,9 @@ class Video extends Track {
   VideoFolder get folder => VideoFolder.explicit(folderPath);
 
   @override
-  Video get track => this;
+  Track get track => this;
 
-  @override
-  PlayableType get playableType => PlayableType.video;
-
-  Video.explicit(super.path) : super.explicit();
-
-  @override
-  String toString() => "Video($path)";
+  const Video.explicit(super.path) : super.explicit();
 }
 
 extension VideoUtils on Video {

@@ -3,75 +3,53 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
-import 'package:path/path.dart' as p;
-import 'package:playlist_manager/playlist_manager.dart';
-import 'package:rhttp/rhttp.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'package:namida/class/folder.dart';
-import 'package:namida/class/http_response_wrapper.dart';
-import 'package:namida/class/missing_track_matcher.dart';
 import 'package:namida/class/queue.dart';
 import 'package:namida/class/route.dart';
 import 'package:namida/class/track.dart';
 import 'package:namida/controller/current_color.dart';
 import 'package:namida/controller/edit_delete_controller.dart';
 import 'package:namida/controller/file_browser.dart';
+import 'package:namida/controller/generators_controller.dart';
 import 'package:namida/controller/indexer_controller.dart';
 import 'package:namida/controller/lyrics_search_utils/lrc_search_utils_selectable.dart';
-import 'package:namida/controller/music_web_server/music_web_server_base.dart';
 import 'package:namida/controller/navigator_controller.dart';
-import 'package:namida/controller/network_proxy_controller.dart';
-import 'package:namida/controller/platform/namida_channel/namida_channel.dart';
+import 'package:namida/controller/platform/namida_storage/namida_storage.dart';
 import 'package:namida/controller/player_controller.dart';
 import 'package:namida/controller/playlist_controller.dart';
-import 'package:namida/controller/selected_tracks_controller.dart';
-import 'package:namida/controller/smart_playlists/smart_playlists_controller.dart';
+import 'package:namida/controller/settings_controller.dart';
+import 'package:namida/controller/tagger_controller.dart';
 import 'package:namida/core/constants.dart';
-import 'package:namida/core/dimensions.dart';
 import 'package:namida/core/enums.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/functions.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
 import 'package:namida/core/namida_converter_ext.dart';
-import 'package:namida/core/ntheme.dart';
 import 'package:namida/core/themes.dart';
 import 'package:namida/core/translations/language.dart';
 import 'package:namida/core/utils.dart';
 import 'package:namida/main.dart';
-import 'package:namida/packages/three_arched_circle.dart';
 import 'package:namida/ui/dialogs/add_to_playlist_dialog.dart';
-import 'package:namida/ui/dialogs/artwork_source_menu.dart';
-import 'package:namida/ui/dialogs/bookmarks_sheet.dart';
-import 'package:namida/ui/dialogs/chapters_sheet.dart';
-import 'package:namida/ui/dialogs/common_dialogs.dart';
-import 'package:namida/ui/dialogs/create_smart_playlist_dialog.dart';
 import 'package:namida/ui/dialogs/edit_tags_dialog.dart';
-import 'package:namida/ui/dialogs/local_edit_dialog.dart';
-import 'package:namida/ui/dialogs/queue_insertion_dialogs.dart';
 import 'package:namida/ui/dialogs/set_lrc_dialog.dart';
 import 'package:namida/ui/dialogs/track_advanced_dialog.dart';
 import 'package:namida/ui/dialogs/track_info_dialog.dart';
-import 'package:namida/ui/dialogs/track_stats_dialog.dart';
+import 'package:namida/ui/widgets/artwork.dart';
 import 'package:namida/ui/widgets/custom_widgets.dart';
 import 'package:namida/ui/widgets/library/multi_artwork_container.dart';
-import 'package:namida/ui/widgets/network_artwork.dart';
-import 'package:namida/ui/widgets/stats_widgets.dart';
+import 'package:namida/ui/widgets/settings/extra_settings.dart';
 import 'package:namida/youtube/class/youtube_id.dart';
 import 'package:namida/youtube/controller/youtube_info_controller.dart';
 import 'package:namida/youtube/pages/yt_channel_subpage.dart';
-import 'package:namida/youtube/yt_utils.dart';
 
 Future<void> showGeneralPopupDialog(
   List<Track> tracks,
   String title,
   String subtitle,
-  QueueSourceBase source, {
-  int? titleMaxLines = 1,
-  NetworkArtworkInfo? networkArtworkInfo,
-  CustomArtworkManager? customArtworkManager,
+  QueueSource source, {
   void Function()? onTopBarTap,
   String? playlistName,
   List<TrackWithDate> tracksWithDates = const <TrackWithDate>[],
@@ -81,122 +59,71 @@ Future<void> showGeneralPopupDialog(
   bool forceSquared = false,
   bool? forceSingleArtwork,
   bool extractColor = true,
+  bool comingFromQueue = false,
+  bool useTrackTileCacheHeight = false,
   bool isCircle = false,
-  Object? errorPlayingTrack,
+  bool isFromPlayerQueue = false,
+  Exception? errorPlayingTrack,
   String? artistToAddFrom,
-  AlbumIdentifierWrapper? albumToAddFrom,
+  (String, String)? albumToAddFrom,
   String? heroTag,
+  String? additionalHero,
   IconData? trailingIcon,
-  bool comingFromPlaylistMenu = false,
-  List<Track>? openPlaylistFocusing,
+  bool showRemoveFromPlaylist = true,
   bool showPlayAllReverse = false,
-  SmartPlaylistWrapper? smartPlaylistWrapper,
-  Folder? folder,
 }) async {
   final isSingle = tracks.length == 1;
-  final chaptersCount = isSingle ? tracks.first.toTrackExtOrNull()?.chapters?.length ?? 0 : 0;
   forceSingleArtwork ??= isSingle;
 
   final tracksExisting = <Track>[];
   if (isSingle || errorPlayingTrack != null) {
     // -- fill using real-time checks if there was an error.
-    for (final t in tracks) {
-      if (t.existsSync()) tracksExisting.add(t);
-    }
+    tracks.loop((t) {
+      if (File(t.path).existsSync()) tracksExisting.add(t);
+    });
   } else {
-    for (var t in tracks) {
-      if (t.toTrackExtOrNull() != null) tracksExisting.add(t);
-    }
+    tracks.loop((t) {
+      if (t.hasInfoInLibrary()) tracksExisting.add(t);
+    });
   }
-
-  final isSingleAndFromQueue = index != null && isSingle && source == QueueSource.playerQueue;
-  final isSelectionFromQueue = source == QueueSource.selectedTracks && SelectedTracksController.inst.isSelectedFromPlayerQueue;
-  void Function()? moveToNextInQueue;
-  void Function()? moveToLastInQueue;
-  if (isSingleAndFromQueue) {
-    moveToNextInQueue = () => Player.inst.moveToNext(index).closeDialog();
-    moveToLastInQueue = () => Player.inst.moveToLast(index).closeDialog();
-  } else if (isSelectionFromQueue) {
-    moveToNextInQueue = () {
-      final indices = Player.inst.queueIndicesOf(tracks);
-      Player.inst.moveItemsToNext(indices).closeDialog();
-    };
-    moveToLastInQueue = () {
-      final indices = Player.inst.queueIndicesOf(tracks);
-      Player.inst.moveItemsToLast(indices).closeDialog();
-    };
-  }
-  final isSingleAndCurrentTrack = isSingle && tracks.first == Player.inst.currentTrack?.track;
-  final int? stopAfterItems = isSingleAndFromQueue
-      ? Player.inst.sleepAfterItemsForIndex(index)
-      : isSingleAndCurrentTrack
-      ? 1
-      : null;
 
   final trackToExtractColorFrom = tracks.isEmpty
       ? null
       : forceSingleArtwork
-      ? tracks[tracks.indexOfImage]
-      : tracks.first;
+          ? tracks[tracks.indexOfImage]
+          : tracks.first;
 
-  final colorDelightened = Colors.transparent.obso;
-  final iconColor = Colors.transparent.obso;
-
-  void onColorsObtained(Color color) {
-    if (colorDelightened.value == color) return;
-    colorDelightened.value = color;
-    iconColor.value = Color.alphaBlend(color.withOpacityExt(0.47), namida.textTheme.displayMedium!.color!);
-  }
-
-  onColorsObtained(NamidaNavigator.inst.inheritedColor);
-
+  final colorDelightened = CurrentColor.inst.color.obso;
+  final iconColor = Color.alphaBlend(colorDelightened.value.withAlpha(120), namida.textTheme.displayMedium!.color!).obso;
   if (extractColor && trackToExtractColorFrom != null) {
-    final colorSync = CurrentColor.inst.getTrackDelightnedColorSync(trackToExtractColorFrom, networkArtworkInfo);
-    if (colorSync != null) {
-      onColorsObtained(colorSync);
-    } else {
-      CurrentColor.inst
-          .getTrackDelightnedColor(trackToExtractColorFrom, networkArtworkInfo)
-          .executeWithMinDelay(
-            delayMS: NamidaNavigator.kDefaultDialogDurationMS,
-          )
-          .then(onColorsObtained);
-    }
+    CurrentColor.inst.getTrackDelightnedColor(trackToExtractColorFrom, useIsolate: true).executeWithMinDelay().then((c) {
+      if (c == colorDelightened.value) return;
+      colorDelightened.value = c;
+      iconColor.value = Color.alphaBlend(c.withAlpha(120), namida.textTheme.displayMedium!.color!);
+    });
   }
 
   /// name, identifier
-  final Set<AlbumIdentifierWrapper> availableAlbums = tracks.toUniqueAlbums();
+  final List<(String, String)> availableAlbums = tracks.mappedUniqued((e) {
+    final ext = e.toTrackExt();
+    return (ext.album, ext.albumIdentifier);
+  });
   final List<String> availableArtists = tracks.mappedUniquedList((e) => e.toTrackExt().artistsList);
-  final List<Folder> availableFolders = folder != null ? [folder] : tracks.mapAsPhysical().mappedUniqued((e) => e.folder);
+  final List<Folder> availableFolders = tracks.mappedUniqued((e) => e.folder);
 
   final Iterable<YoutubeID> availableYoutubeIDs = tracks.map((e) => YoutubeID(id: e.youtubeID, playlistID: null)).where((element) => element.id.isNotEmpty);
   final String? firstVideolId = availableYoutubeIDs.firstOrNull?.id;
+  final String? firstVideoChannelId = firstVideolId == null ? null : YoutubeInfoController.utils.getVideoChannelID(firstVideolId);
 
   final numberOfRepeats = 1.obso;
+  final isLoadingFilesToShare = false.obso;
 
-  bool shoulShowPlaylistUtils() => comingFromPlaylistMenu && playlistName != null && !PlaylistController.inst.isOneOfDefaultPlaylists(playlistName);
-  bool shoulShowRemoveFromPlaylist() =>
-      !comingFromPlaylistMenu &&
-      tracksWithDates.isNotEmpty &&
-      playlistName != null &&
-      playlistName != k_PLAYLIST_NAME_MOST_PLAYED &&
-      PlaylistController.inst.getPlaylist(playlistName)?.isReadOnly != true;
+  bool shoulShowPlaylistUtils() => tracksWithDates.length > 1 && playlistName != null && !PlaylistController.inst.isOneOfDefaultPlaylists(playlistName);
+  bool shoulShowRemoveFromPlaylist() => showRemoveFromPlaylist && tracksWithDates.isNotEmpty && playlistName != null && playlistName != k_PLAYLIST_NAME_MOST_PLAYED;
 
-  if (networkArtworkInfo != null) {
-    // -- nullify if network not allowed
-    final isNetworkAllowed = networkArtworkInfo.settingsKey.value.any((element) => element.isNetwork);
-    if (!isNetworkAllowed) networkArtworkInfo = null;
-  }
-
-  customArtworkManager ??= networkArtworkInfo?.toManager();
-  if (customArtworkManager == null && playlistName != null && shoulShowPlaylistUtils()) {
-    customArtworkManager = CustomArtworkManager.playlist(playlistName);
-  }
-
-  Widget bigIcon(IconData icon, String Function() tooltipMessage, void Function()? onTap, {String subtitle = '', Widget? iconWidget, void Function()? onLongPress}) {
+  Widget bigIcon(IconData icon, String Function() tooltipMessage, void Function()? onTap, {String subtitle = '', Widget? iconWidget}) {
     return NamidaInkWell(
       onTap: onTap,
-      onLongPress: onLongPress,
       borderRadius: 8.0,
       child: NamidaTooltip(
         message: tooltipMessage,
@@ -215,15 +142,12 @@ Future<void> showGeneralPopupDialog(
                   ),
               if (subtitle != '') ...[
                 const SizedBox(height: 2.0),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: NamidaText(
-                    subtitle,
-                    style: const NText(.small, size: .s12),
-                    maxLines: 1,
-                  ),
-                ),
-              ],
+                Text(
+                  subtitle,
+                  style: namida.textTheme.displaySmall?.copyWith(fontSize: 12.0),
+                  maxLines: 1,
+                )
+              ]
             ],
           ),
         ),
@@ -247,37 +171,197 @@ Future<void> showGeneralPopupDialog(
   Rx<TrackStats>? statsWrapper;
   final firstTrack = tracks.firstOrNull;
   if (firstTrack != null) {
-    statsWrapper = TrackStats.buildEffective(firstTrack).obs;
+    statsWrapper = TrackStats(
+      track: firstTrack,
+      rating: firstTrack.effectiveRating,
+      tags: firstTrack.effectiveTags,
+      moods: firstTrack.effectiveMoods,
+      lastPositionInMs: firstTrack.lastPlayedPositionInMs ?? 0,
+    ).obs;
   }
 
-  void setTrackStatsDialog() {
-    showSetTrackStatsDialog(
-      tracks: tracks,
-      onEdit: (newStat) {
-        if (newStat.track == firstTrack) statsWrapper!.value = newStat;
+  void setTrackStatsDialog() async {
+    if (statsWrapper == null) return;
+    if (firstTrack == null) return;
+    final stats = statsWrapper.value;
+
+    final initialRating = stats.rating;
+    final initialMoods = stats.moods.join(', ');
+    final initialTags = stats.tags.join(', ');
+
+    final ratingController = TextEditingController(text: initialRating == 0 ? null : initialRating.toString());
+    final moodsController = TextEditingController(text: initialMoods);
+    final tagsController = TextEditingController(text: initialTags);
+
+    final icColor = iconColor.value;
+
+    final isEditing = false.obs;
+
+    Widget getItemChip({
+      required ThemeData theme,
+      required TextEditingController controller,
+      String? subtitle,
+      required String hintText,
+      required String labelText,
+      required IconData icon,
+      bool number = false,
+    }) {
+      const iconSize = 24.0;
+      const iconRightPadding = 8.0;
+      Widget fieldWidget = Row(
+        children: [
+          Icon(
+            icon,
+            size: iconSize,
+            color: icColor,
+          ),
+          const SizedBox(width: iconRightPadding),
+          Expanded(
+            child: CustomTagTextField(
+              controller: controller,
+              hintText: hintText,
+              labelText: labelText,
+              keyboardType: number ? TextInputType.number : null,
+            ),
+          ),
+        ],
+      );
+      if (subtitle != null) {
+        fieldWidget = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            fieldWidget,
+            const SizedBox(height: 4.0),
+            Padding(
+              padding: const EdgeInsets.only(left: iconSize + iconRightPadding),
+              child: Text(
+                subtitle,
+                style: theme.textTheme.displaySmall,
+              ),
+            ),
+          ],
+        );
+      }
+      return fieldWidget;
+    }
+
+    await openDialog(
+      onDisposing: () {
+        ratingController.dispose();
+        moodsController.dispose();
+        tagsController.dispose();
+        isEditing.close();
       },
-      colorScheme: colorDelightened.value,
-      iconColor: iconColor.value,
+      (theme) => CustomBlurryDialog(
+        title: lang.CONFIGURE,
+        actions: [
+          const CancelButton(),
+          ObxO(
+            rx: isEditing,
+            builder: (context, editing) => AnimatedEnabled(
+              enabled: !editing,
+              child: NamidaButton(
+                text: lang.SAVE,
+                onPressed: () async {
+                  isEditing.value = true;
+                  await NamidaTaggerController.inst.updateTracksMetadata(
+                    tracks: [firstTrack],
+                    editedTags: {
+                      TagField.rating: ratingController.text,
+                      TagField.mood: moodsController.text,
+                      TagField.tags: tagsController.text,
+                    },
+                    onStatsEdit: (newStats) {
+                      statsWrapper!.value = newStats;
+                    },
+                    onEdit: (didUpdate, error, _) {
+                      if (!didUpdate) {
+                        var msg = lang.METADATA_EDIT_FAILED;
+                        if (error != null) msg += '\n$error';
+                        snackyy(title: lang.WARNING, message: msg, isError: true);
+                      }
+                    },
+                    keepFileDates: true,
+                    trimWhiteSpaces: false, // we did here
+                  ).ignoreError();
+                  isEditing.value = false;
+                  NamidaNavigator.inst.closeDialog();
+                },
+              ),
+            ),
+          ),
+        ],
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: namida.height * 0.6),
+          child: ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 6.0),
+            shrinkWrap: true,
+            children: [
+              // -- moods
+              const SizedBox(height: 12.0),
+              getItemChip(
+                theme: theme,
+                controller: moodsController,
+                hintText: initialMoods,
+                labelText: lang.SET_MOODS,
+                icon: Broken.smileys,
+                subtitle: lang.SET_MOODS_SUBTITLE,
+              ),
+
+              // -- tags
+              const SizedBox(height: 24.0),
+              getItemChip(
+                theme: theme,
+                controller: tagsController,
+                hintText: initialTags,
+                labelText: lang.SET_TAGS,
+                icon: Broken.ticket_discount,
+                subtitle: lang.SET_MOODS_SUBTITLE,
+              ),
+
+              // -- rating
+              const SizedBox(height: 24.0),
+              getItemChip(
+                theme: theme,
+                controller: ratingController,
+                hintText: initialRating.toString(),
+                labelText: lang.SET_RATING,
+                icon: Broken.grammerly,
+                number: true,
+              ),
+
+              const SizedBox(height: 4.0),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
-  void setPlaylistMoods(List<String>? initialMoods, void Function(List<String> newMoods) onChanged) async {
-    final initialMoodsJoined = initialMoods?.join(', ') ?? '';
+  void setPlaylistMoods() async {
+    // function button won't be visible if playlistName == null.
+    if (!shoulShowPlaylistUtils()) return;
+    cancelSkipTimer();
 
-    final playlistMoodsController = TextEditingController(text: initialMoodsJoined);
+    final pl = PlaylistController.inst.getPlaylist(playlistName!);
+    if (pl == null) return;
+
+    final initialMoods = pl.moods.join(', ');
+
+    final playlistMoodsController = TextEditingController(text: initialMoods);
     await openDialog(
       onDisposing: () {
         playlistMoodsController.dispose();
       },
       (theme) => CustomBlurryDialog(
-        title: lang.moods,
+        title: lang.MOODS,
         actions: [
           const CancelButton(),
           NamidaButton(
-            text: lang.save,
-            onTap: () async {
+            text: lang.SAVE,
+            onPressed: () async {
               final newMoods = Indexer.splitByCommaList(playlistMoodsController.text);
-              onChanged(newMoods);
+              PlaylistController.inst.updatePropertyInPlaylist(playlistName, moods: newMoods);
               NamidaNavigator.inst.closeDialog();
             },
           ),
@@ -288,13 +372,13 @@ Future<void> showGeneralPopupDialog(
             const SizedBox(height: 12.0),
             CustomTagTextField(
               controller: playlistMoodsController,
-              hintText: initialMoodsJoined,
-              labelText: lang.setMoods,
+              hintText: initialMoods,
+              labelText: lang.SET_MOODS,
             ),
             const SizedBox(height: 8.0),
-            NamidaText(
-              lang.setMoodsSubtitle,
-              style: NText.small,
+            Text(
+              lang.SET_MOODS_SUBTITLE,
+              style: theme.textTheme.displaySmall,
             ),
           ],
         ),
@@ -302,65 +386,82 @@ Future<void> showGeneralPopupDialog(
     );
   }
 
-  void setPlaylistTagsAndMoods() {
-    if (!shoulShowPlaylistUtils()) return;
-    showSetPlaylistsTagsDialog(
-      manager: PlaylistController.inst,
-      playlistsNames: [playlistName!],
-      colorScheme: colorDelightened.value,
-      iconColor: iconColor.value,
-    );
-  }
-
-  void renamePlaylist() {
+  void renamePlaylist() async {
+    // function button won't be visible if playlistName == null.
     if (!shoulShowPlaylistUtils()) return;
     cancelSkipTimer();
-    showRenamePlaylistDialog(
-      manager: PlaylistController.inst,
-      playlistName: playlistName!,
-      colorScheme: colorDelightened.value,
+
+    final controller = TextEditingController(text: playlistName);
+    final GlobalKey<FormState> formKey = GlobalKey<FormState>();
+    await openDialog(
+      onDisposing: () {
+        controller.dispose();
+      },
+      (theme) => Form(
+        key: formKey,
+        child: CustomBlurryDialog(
+          title: lang.RENAME_PLAYLIST,
+          actions: [
+            const CancelButton(),
+            NamidaButton(
+              text: lang.SAVE,
+              onPressed: () async {
+                if (formKey.currentState!.validate()) {
+                  final didRename = await PlaylistController.inst.renamePlaylist(playlistName!, controller.text);
+                  if (didRename) {
+                    NamidaNavigator.inst.closeDialog();
+                  } else {
+                    snackyy(title: lang.ERROR, message: lang.COULDNT_RENAME_PLAYLIST);
+                  }
+                }
+              },
+            ),
+          ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(
+                height: 20.0,
+              ),
+              CustomTagTextField(
+                controller: controller,
+                hintText: playlistName!,
+                labelText: lang.NAME,
+                validator: (value) => PlaylistController.inst.validatePlaylistName(value),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
-  void togglePlaylistPin() {
+  Future<void> deletePlaylist() async {
+    // function button won't be visible if playlistName == null.
     if (!shoulShowPlaylistUtils()) return;
+    cancelSkipTimer();
+
+    NamidaNavigator.inst.closeDialog();
     final pl = PlaylistController.inst.getPlaylist(playlistName!);
     if (pl == null) return;
-    NamidaNavigator.inst.closeDialog();
-    PlaylistController.inst.updatePlaylistMetadata(playlistName, isPinned: !pl.isPinned);
-  }
 
-  void toggleSmartPlaylistPin() {
-    final smartPlaylist = smartPlaylistWrapper?.value;
-    if (smartPlaylist == null) return;
-    NamidaNavigator.inst.closeDialog();
-    SmartPlaylistsController.inst.setPinned(smartPlaylist.key, isPinned: !smartPlaylist.isPinned);
-  }
+    Uint8List? artworkBytes;
+    final artworkFile = PlaylistController.inst.getArtworkFileForPlaylist(playlistName);
+    if (await artworkFile.exists()) {
+      try {
+        artworkBytes = await artworkFile.readAsBytes();
+      } catch (_) {}
+    }
 
-  Future<void> deletePlaylist({bool deleteM3uFileOnly = false}) async {
-    NamidaNavigator.inst.closeDialog();
-
-    final pl = PlaylistController.inst.getPlaylist(playlistName!);
-    if (pl == null) return;
-    await NamidaDialogs.inst.showDeletePlaylistDialog(
-      pl,
-      withUndo: true,
-      deleteM3uFileOnly: deleteM3uFileOnly,
-      onM3uFileDeleted: deleteM3uFileOnly ? () => PlaylistController.inst.updatePropertyInPlaylist(playlistName, m3uPath: '') : null,
-    );
-  }
-
-  Future<void> convertPlaylistToNormal() async {
-    await deletePlaylist(deleteM3uFileOnly: true);
-  }
-
-  Future<void> detachServerPlaylist() async {
-    if (!shoulShowPlaylistUtils()) return;
-    NamidaNavigator.inst.closeDialog();
-    await PlaylistController.inst.updatePropertyInPlaylist(
-      playlistName!,
-      remoteSource: PlaylistRemoteSource.none,
-      modifiedDate: currentTimeMS,
+    await PlaylistController.inst.removePlaylist(pl);
+    snackyy(
+      title: lang.UNDO_CHANGES,
+      message: lang.UNDO_CHANGES_DELETED_PLAYLIST,
+      displaySeconds: 3,
+      button: (
+        lang.UNDO,
+        () async => await PlaylistController.inst.reAddPlaylist(pl, pl.modifiedDate, artworkBytes: artworkBytes),
+      ),
     );
   }
 
@@ -369,17 +470,15 @@ Future<void> showGeneralPopupDialog(
     final pl = PlaylistController.inst.getPlaylist(playlistName!);
     if (pl == null) return;
     final removed = pl.tracks.removeDuplicates((element) => element.track);
-    if (removed > 0) {
-      await PlaylistController.inst.updatePropertyInPlaylist(pl.name, modifiedDate: currentTimeMS);
-      await PlaylistController.inst.onPlaylistTracksChanged(pl); // to write m3u
-    }
+    await PlaylistController.inst.updatePropertyInPlaylist(pl.name, modifiedDate: currentTimeMS);
+    await PlaylistController.inst.onPlaylistTracksChanged(pl); // to write m3u
     snackyy(
       icon: Broken.filter_remove,
-      message: "${lang.removed}: ${removed.displayTrackKeyword}",
+      message: "${lang.REMOVED} ${removed.displayTrackKeyword}",
     );
   }
 
-  Future<void> convertPlaylistToM3u({String? directoryPath}) async {
+  Future<void> exportPlaylist() async {
     // function button won't be visible if playlistName == null.
     if (!shoulShowPlaylistUtils()) return;
     cancelSkipTimer();
@@ -390,103 +489,14 @@ Future<void> showGeneralPopupDialog(
 
     if (!await requestManageStoragePermission()) return;
 
-    final savePath = await PlaylistController.inst.convertPlaylistToM3U(pl, directoryPath: directoryPath);
+    final savePath = "${AppDirs.M3UPlaylists}${pl.name}.m3u";
+    await PlaylistController.inst.exportPlaylistToM3UFile(pl, savePath);
     snackyy(
-      message: "${lang.savedIn}: ${savePath.toDisplayPath()}",
+      message: "${lang.SAVED_IN}: $savePath",
       leftBarIndicatorColor: colorDelightened.value,
       altDesign: true,
       top: false,
     );
-  }
-
-  void pickDirectoryToConvertToM3u() {
-    if (!shoulShowPlaylistUtils()) return;
-    final pl = PlaylistController.inst.getPlaylist(playlistName!);
-    if (pl == null) return;
-    final tracksDirectoryPath = M3UFiles.getCommonTracksDirectory(pl.tracks, p.context);
-    openDialog(
-      (theme) => _ConvertToM3UDirectoryDialog(
-        tracksDirectoryPath: tracksDirectoryPath,
-        onDirectoryTap: (directoryPath) {
-          NamidaNavigator.inst.closeDialog();
-          convertPlaylistToM3u(directoryPath: directoryPath);
-        },
-        onPickFromStorageTap: () async {
-          NamidaNavigator.inst.closeDialog();
-          final directoryPath = await NamidaFileBrowser.getDirectory(note: lang.convertToM3UPlaylist);
-          if (directoryPath == null) return;
-          await convertPlaylistToM3u(directoryPath: directoryPath);
-        },
-      ),
-    );
-  }
-
-  Future<void> exportSmartPlaylist({required bool asM3u}) async {
-    NamidaNavigator.inst.closeDialog();
-    final smplWrapper = smartPlaylistWrapper;
-    if (smplWrapper == null) return;
-
-    String m3uPath = '';
-
-    if (asM3u) {
-      if (await requestManageStoragePermission()) {
-        m3uPath = PlaylistController.getUnusedM3uFilePathInStorage(smplWrapper.value.name);
-      }
-    } else {
-      final oldM3uPath = PlaylistController.getUnusedM3uFilePathInStorage(smplWrapper.value.name);
-      File(oldM3uPath).tryDeleting();
-    }
-
-    LocalPlaylist finalPlaylist;
-    final plExisting = PlaylistController.inst.getPlaylist(smplWrapper.value.name);
-    if (plExisting != null) {
-      await PlaylistController.inst.updatePropertyInPlaylist(
-        smplWrapper.value.name,
-        tracksRaw: tracks,
-        convertItem: (e, dateAdded) => TrackWithDate(
-          dateAdded: dateAdded,
-          track: e,
-        ),
-        m3uPath: m3uPath,
-        tracksFromNewSource: true,
-      );
-      finalPlaylist = PlaylistController.inst.getPlaylist(smplWrapper.value.name) ?? plExisting; // -- the update replaced it
-    } else {
-      final newPlaylist = await PlaylistController.inst.addNewPlaylist(
-        smplWrapper.value.name,
-        tracks: tracks,
-        m3uPath: m3uPath,
-      );
-      if (newPlaylist == null) return;
-      finalPlaylist = newPlaylist;
-    }
-
-    if (m3uPath.isNotEmpty) {
-      await PlaylistController.inst.exportPlaylistToM3UFile(finalPlaylist, m3uPath);
-      snackyy(
-        message: "${lang.savedIn}: ${m3uPath.toDisplayPath()}",
-        leftBarIndicatorColor: colorDelightened.value,
-        altDesign: true,
-        top: false,
-      );
-    }
-  }
-
-  Future<List<String>> getMissingTrackSuggestions(Set<String> existingPaths) {
-    final missingPath = tracks.first.path;
-    final libraryTracks = Indexer.inst.allTracksMappedByPath;
-    final missingTrExt = libraryTracks[missingPath];
-    final fingerprint = missingTrExt == null ? null : MissingTrackMatcher.fingerprintOf(size: missingTrExt.size, durationMS: missingTrExt.durationMS);
-    final sameFingerprintPaths = <String>[];
-    if (fingerprint != null) {
-      for (final e in libraryTracks.entries) {
-        final trExt = e.value;
-        final isSameFile = trExt.size == fingerprint.size && trExt.durationMS == fingerprint.durationMS;
-        if (isSameFile && e.key != missingPath) sameFingerprintPaths.add(e.key);
-      }
-    }
-    final params = (missingPath: missingPath, existingPaths: existingPaths, fingerprint: fingerprint, sameFingerprintPaths: sameFingerprintPaths);
-    return MissingTrackMatcher.scanSuggestions.thready(params);
   }
 
   void updatePathDialog(String newPath) async {
@@ -499,43 +509,42 @@ Future<void> showGeneralPopupDialog(
       (theme) => CustomBlurryDialog(
         isWarning: true,
         normalTitleStyle: true,
-        bodyText: lang.trackPathOldNew(newName: newPath.getFilenameWOExt, oldName: tracks.first.filenameWOExt),
+        bodyText: lang.TRACK_PATH_OLD_NEW.replaceFirst('_OLD_NAME_', tracks.first.filenameWOExt).replaceFirst('_NEW_NAME_', newPath.getFilenameWOExt),
         actions: [
           const CancelButton(),
           ObxO(
             rx: isUpdating,
-            builder: (context, updating) => NamidaButton(
+            builder: (context, updating) => AnimatedEnabled(
               enabled: !updating,
-              isLoading: updating,
-              text: lang.confirm,
-              onTap: () async {
-                isUpdating.value = true;
-                final newTrack = await EditDeleteController.inst.updateTrackPathInEveryPartOfNamida(tracks.first, newPath);
-                isUpdating.value = false;
-                NamidaNavigator.inst.closeDialog(2);
-                final didFixFailedCurrentTrack = errorPlayingTrack != null && newTrack != null && Player.inst.currentTrack?.track == newTrack;
-                if (didFixFailedCurrentTrack) Player.inst.skipToQueueItem(Player.inst.currentIndex.value);
-              },
+              child: NamidaButton(
+                text: lang.CONFIRM,
+                onPressed: () async {
+                  isUpdating.value = true;
+                  await EditDeleteController.inst.updateTrackPathInEveryPartOfNamida(tracks.first, newPath);
+                  isUpdating.value = false;
+                  NamidaNavigator.inst.closeDialog(2);
+                },
+              ),
             ),
-          ),
+          )
         ],
       ),
     );
   }
 
-  Widget highMatchesWidget(Iterable<String> highMatchesFiles, {bool showFullPath = false}) {
+  Widget highMatchesWidget(Set<String> highMatchesFiles, {bool showFullPath = false}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        NamidaText(
-          lang.highMatches,
-          style: NText.medium,
+        Text(
+          lang.HIGH_MATCHES,
+          style: namida.textTheme.displayMedium,
         ),
         const SizedBox(height: 8.0),
         ...highMatchesFiles.map(
           (e) => SmallListTile(
             borderRadius: 12.0,
-            title: showFullPath ? e.toDisplayPath() : e.getFilename,
+            title: showFullPath ? e : e.getFilename,
             subtitle: File(e).fileSizeFormatted(),
             onTap: () => updatePathDialog(e),
             color: colorDelightened.value, // not worth refreshing
@@ -550,31 +559,24 @@ Future<void> showGeneralPopupDialog(
   }
 
   Future<void> pickDirectoryToUpdateTrack() async {
-    final dirPath = await NamidaFileBrowser.getDirectory(note: lang.pickFromStorage);
+    final dirPath = await NamidaFileBrowser.getDirectory(note: lang.PICK_FROM_STORAGE);
     if (dirPath == null) return;
 
     final files = await Directory(dirPath).listAllIsolate();
     files.removeWhere((element) => element is! File);
     if (files.isEmpty) {
-      snackyy(title: lang.error, message: lang.noTracksFoundInDirectory);
+      snackyy(title: lang.ERROR, message: lang.NO_TRACKS_FOUND_IN_DIRECTORY);
       return;
     }
 
-    final pathsList = <String>[];
-    final pathsSet = <String>{};
-    for (final f in files) {
-      final p = f.path;
-      if (pathsSet.add(p)) {
-        pathsList.add(p);
-      }
-    }
-    pathsList.sortBy((p) => p);
+    final paths = files.mapped((e) => e.path);
+    paths.sortBy((e) => e);
 
-    final highMatchesFiles = await getMissingTrackSuggestions(pathsSet);
+    final highMatchesFiles = NamidaGenerator.getHighMatcheFilesFromFilename(paths, tracks.first.path.getFilename).toSet();
 
     /// Searching
     final txtc = TextEditingController();
-    final filteredPaths = pathsList.obso;
+    final filteredPaths = List<String>.from(paths).obso;
     final shouldCleanUp = true.obso;
 
     await openDialog(
@@ -584,12 +586,12 @@ Future<void> showGeneralPopupDialog(
         txtc.dispose();
       },
       (theme) => CustomBlurryDialog(
-        title: lang.choose,
+        title: lang.CHOOSE,
         actions: [
           const CancelButton(),
           NamidaButton(
-            text: lang.pickFromStorage,
-            onTap: () {
+            text: lang.PICK_FROM_STORAGE,
+            onPressed: () {
               NamidaNavigator.inst.closeDialog();
               pickDirectoryToUpdateTrack();
             },
@@ -605,14 +607,12 @@ Future<void> showGeneralPopupDialog(
                   Expanded(
                     child: CustomTagTextField(
                       controller: txtc,
-                      hintText: lang.search,
+                      hintText: lang.SEARCH,
                       labelText: '',
                       onChanged: (value) {
                         final matches = value == ''
-                            ? pathsList
-                            : pathsList
-                                  .where((element) => shouldCleanUp.value ? element.cleanUpForComparison.contains(value.cleanUpForComparison) : element.contains(value))
-                                  .toList();
+                            ? paths
+                            : paths.where((element) => shouldCleanUp.value ? element.cleanUpForComparison.contains(value.cleanUpForComparison) : element.contains(value)).toList();
                         filteredPaths.value = matches;
                       },
                     ),
@@ -620,11 +620,11 @@ Future<void> showGeneralPopupDialog(
                   ObxO(
                     rx: shouldCleanUp,
                     builder: (context, cleanup) => NamidaIconButton(
-                      tooltip: () => shouldCleanUp.value ? lang.disableSearchCleanup : lang.enableSearchCleanup,
+                      tooltip: () => shouldCleanUp.value ? lang.DISABLE_SEARCH_CLEANUP : lang.ENABLE_SEARCH_CLEANUP,
                       icon: cleanup ? Broken.shield_cross : Broken.shield_search,
-                      onPressed: () => shouldCleanUp.toggle(),
+                      onPressed: () => shouldCleanUp.value = !shouldCleanUp.value,
                     ),
-                  ),
+                  )
                 ],
               ),
               const SizedBox(height: 8.0),
@@ -658,65 +658,30 @@ Future<void> showGeneralPopupDialog(
   void openYoutubeLink() {
     final link = tracks.first.youtubeLink;
     if (link == '') {
-      snackyy(title: lang.couldntOpen, message: lang.couldntOpenYtLink);
+      snackyy(title: lang.COULDNT_OPEN, message: lang.COULDNT_OPEN_YT_LINK);
       return;
     }
     NamidaLinkUtils.openLink(link);
   }
 
-  final canRemovePlaylistDuplicates = shoulShowPlaylistUtils() && PlaylistController.inst.getPlaylist(playlistName!)?.isReadOnly != true;
-  final advancedStuffListTile = tracksWithDates.isEmpty && tracks.isEmpty
-      ? null
-      : ObxO(
-          rx: colorDelightened,
-          builder: (context, colorDelightened) => SmallListTile(
-            color: colorDelightened,
-            compact: false,
-            title: lang.advanced,
-            icon: Broken.code_circle,
-            onTap: () {
-              cancelSkipTimer();
-              showTrackAdvancedDialog(
-                tracks: tracksWithDates.isNotEmpty ? tracksWithDates : tracks,
-                networkArtworkInfo: networkArtworkInfo,
-                colorScheme: colorDelightened,
-                source: source,
-                onRemovePlaylistDuplicates: canRemovePlaylistDuplicates ? removePlaylistDuplicates : null,
-              );
-            },
-          ),
+  final advancedStuffListTile = ObxO(
+    rx: colorDelightened,
+    builder: (context, colorDelightened) => SmallListTile(
+      color: colorDelightened,
+      compact: false,
+      title: lang.ADVANCED,
+      icon: Broken.code_circle,
+      onTap: () {
+        cancelSkipTimer();
+        showTrackAdvancedDialog(
+          tracks: tracksWithDates.isNotEmpty ? tracksWithDates : tracks,
+          colorScheme: colorDelightened,
+          source: source,
+          albumsUniqued: availableAlbums,
         );
-
-  final networkTracksToCache = <Track>[];
-  for (final t in tracks) {
-    if (t.isNetwork && !ServerCacheController.inst.isKept(t.path)) networkTracksToCache.add(t);
-  }
-
-  final Widget? serverCacheListTile = networkTracksToCache.isEmpty
-      ? null
-      : ObxO(
-          rx: colorDelightened,
-          builder: (context, colorDelightened) => SmallListTile(
-            color: colorDelightened,
-            compact: !isSingle,
-            title: lang.cache,
-            subtitle: isSingle ? null : networkTracksToCache.length.displayTrackKeyword,
-            icon: Broken.document_download,
-            onTap: () {
-              cancelSkipTimer();
-              NamidaNavigator.inst.closeDialog();
-              ServerCacheController.inst.cacheTracks(networkTracksToCache);
-            },
-          ),
-        );
-
-  String getRemoveFromPlaylistSubtitle(String playlistName) {
-    final playlistText = playlistName.translatePlaylistName();
-    final isOneSelectedListen = source == QueueSource.selectedTracks && playlistName == k_PLAYLIST_NAME_HISTORY && tracksWithDates.length == 1;
-    if (!isOneSelectedListen) return playlistText;
-    final listenText = tracksWithDates.first.dateAdded.dateAndClockFormatted;
-    return '$playlistText • $listenText';
-  }
+      },
+    ),
+  );
 
   final Widget? removeFromPlaylistListTile = shoulShowRemoveFromPlaylist()
       ? ObxO(
@@ -724,9 +689,8 @@ Future<void> showGeneralPopupDialog(
           builder: (context, colorDelightened) => SmallListTile(
             color: colorDelightened,
             compact: true,
-            dense: true,
-            title: lang.removeFromPlaylist,
-            subtitle: getRemoveFromPlaylistSubtitle(playlistName!),
+            title: lang.REMOVE_FROM_PLAYLIST,
+            subtitle: playlistName!.translatePlaylistName(),
             icon: Broken.box_remove,
             onTap: () async {
               cancelSkipTimer();
@@ -737,148 +701,45 @@ Future<void> showGeneralPopupDialog(
         )
       : null;
 
-  final playlist = playlistName == null ? null : PlaylistController.inst.getPlaylist(playlistName);
-  final playlistIsM3u = playlist?.m3uPath != null;
-  final playlistIsReadOnly = playlist?.isReadOnly == true;
-  final playlistIsPinned = playlist?.isPinned == true;
-  final smartPlaylistIsPinned = smartPlaylistWrapper?.value.isPinned == true;
-
   final Widget? playlistUtilsRow = shoulShowPlaylistUtils()
       ? SizedBox(
           height: 48.0,
           child: Row(
             children: [
               const SizedBox(width: 24.0),
-              Expanded(
-                child: bigIcon(
-                  Broken.tag,
-                  () => '${lang.tags}/${lang.moods}',
-                  setPlaylistTagsAndMoods,
-                ),
-              ),
-              const SizedBox(
-                width: 8.0,
-              ),
-              Expanded(
-                child: bigIcon(
-                  playlistIsPinned ? Broken.paperclip_2 : Broken.paperclip,
-                  () => playlistIsPinned ? lang.unpin : lang.pin,
-                  togglePlaylistPin,
-                ),
-              ),
-              const SizedBox(
-                width: 8.0,
-              ),
-              // allow editing description
+              Expanded(child: bigIcon(Broken.smileys, () => lang.SET_MOODS, setPlaylistMoods)),
+              const SizedBox(width: 8.0),
+              Expanded(child: bigIcon(Broken.edit_2, () => lang.RENAME_PLAYLIST, renamePlaylist)),
+              const SizedBox(width: 8.0),
               Expanded(
                 child: bigIcon(
                   Broken.edit_2,
-                  () => lang.edit,
-                  renamePlaylist,
+                  () => lang.REMOVE_DUPLICATES,
+                  removePlaylistDuplicates,
+                  iconWidget: const StackedIcon(
+                    baseIcon: Broken.copy,
+                    secondaryIcon: Broken.broom,
+                  ),
                 ),
               ),
-              const SizedBox(
-                width: 8.0,
-              ),
-              Expanded(child: bigIcon(Broken.trash, () => lang.deletePlaylist, deletePlaylist)),
-              if (playlistIsReadOnly)
-                Expanded(
-                  child: bigIcon(Broken.cloud_cross, () => lang.convertToNormalPlaylist, detachServerPlaylist),
-                )
-              else if (playlistIsM3u)
-                Expanded(
-                  child: bigIcon(Broken.driver_2, () => lang.convertToNormalPlaylist, convertPlaylistToNormal),
-                )
-              else
-                Expanded(
-                  child: bigIcon(Broken.directbox_send, () => lang.convertToM3UPlaylist, convertPlaylistToM3u, onLongPress: pickDirectoryToConvertToM3u),
-                ),
               const SizedBox(width: 8.0),
-
+              Expanded(child: bigIcon(Broken.trash, () => lang.DELETE_PLAYLIST, deletePlaylist)),
+              if (PlaylistController.inst.getPlaylist(playlistName ?? '')?.m3uPath == null) ...[
+                const SizedBox(width: 8.0),
+                Expanded(child: bigIcon(Broken.directbox_send, () => lang.EXPORT_AS_M3U, exportPlaylist)),
+              ],
               const SizedBox(width: 24.0),
             ],
           ),
         )
       : null;
-
-  final Widget? smartPlaylistUtilsRow = smartPlaylistWrapper != null
-      ? SizedBox(
-          height: 48.0,
-          child: Row(
-            children: [
-              const SizedBox(width: 24.0),
-              Expanded(
-                child: bigIcon(
-                  Broken.smileys,
-                  () => lang.setMoods,
-                  () {
-                    setPlaylistMoods(
-                      smartPlaylistWrapper.value.moods,
-                      (newMoods) => SmartPlaylistsController.inst.edit(smartPlaylistWrapper.value, smartPlaylistWrapper.value.copyWith(moods: newMoods)),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(width: 8.0),
-              Expanded(
-                child: bigIcon(
-                  smartPlaylistIsPinned ? Broken.paperclip_2 : Broken.paperclip,
-                  () => smartPlaylistIsPinned ? lang.unpin : lang.pin,
-                  toggleSmartPlaylistPin,
-                ),
-              ),
-              const SizedBox(width: 8.0),
-              Expanded(
-                child: bigIcon(Broken.edit_2, () => lang.edit, () {
-                  NamidaNavigator.inst.closeDialog();
-                  NamidaNavigator.inst.navigateDialog(
-                    dialog: CreateSmartPlaylistDialog(
-                      initialSmartPlaylistWrapper: smartPlaylistWrapper,
-                    ),
-                  );
-                }),
-              ),
-              const SizedBox(width: 8.0),
-              Expanded(
-                child: bigIcon(
-                  Broken.trash,
-                  () => lang.deletePlaylist,
-                  () => CreateSmartPlaylistDialog.promptDeletePlaylist(smartPlaylistWrapper.value),
-                ),
-              ),
-              const SizedBox(width: 8.0),
-              Expanded(
-                child: NamidaPopupWrapper(
-                  childBuilder: (openMenu) => bigIcon(Broken.directbox_send, () => lang.export, openMenu),
-                  childrenDefault: () => [
-                    NamidaPopupItem(
-                      icon: Broken.driver_2,
-                      title: lang.convertToNormalPlaylist,
-                      onTap: () => exportSmartPlaylist(asM3u: false),
-                    ),
-                    NamidaPopupItem(
-                      icon: Broken.directbox_send,
-                      title: lang.convertToM3UPlaylist,
-                      onTap: () => exportSmartPlaylist(asM3u: true),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8.0),
-
-              const SizedBox(width: 24.0),
-            ],
-          ),
-        )
-      : null;
-
   final Widget? removeQueueTile = queue != null
       ? ObxO(
           rx: colorDelightened,
           builder: (context, colorDelightened) => SmallListTile(
             color: colorDelightened,
             compact: false,
-            title: lang.removeQueue,
+            title: lang.REMOVE_QUEUE,
             icon: Broken.trash,
             onTap: () {
               cancelSkipTimer();
@@ -889,17 +750,16 @@ Future<void> showGeneralPopupDialog(
         )
       : null;
 
-  final hasNoTracks = tracks.isEmpty;
   final hasHeaderTap = isSingle;
 
   if (hasHeaderTap && trailingIcon == null) trailingIcon = Broken.arrow_right_3;
 
-  final artworkFile = customArtworkManager?.getArtworkFile();
-  final hasCollageFallback = customArtworkManager != null && networkArtworkInfo == null;
+  final artworkFile = playlistName == null ? null : PlaylistController.inst.getArtworkFileForPlaylist(playlistName);
 
   NamidaNavigator.inst.navigateDialog(
     onDisposing: () {
       numberOfRepeats.close();
+      isLoadingFilesToShare.close();
       statsWrapper?.close();
       colorDelightened.close();
       iconColor.close();
@@ -912,858 +772,761 @@ Future<void> showGeneralPopupDialog(
       rx: colorDelightened,
       builder: (context, colorDelightened) {
         final theme = AppThemes.inst.getAppTheme(colorDelightened, null, false);
-        final iconColor = Color.alphaBlend(colorDelightened.withOpacityExt(0.47), NText.medium.of(context).color!);
-        double horizontalMargin = Dimensions.calculateDialogHorizontalMargin(context, 34.0);
-        final unavailableBorderColor = hasNoTracks ? colorDelightened : Colors.red;
-
-        final openInYtViewWidget = availableYoutubeIDs.isNotEmpty
-            ? SmallListTile(
-                color: colorDelightened,
-                compact: true,
-                title: lang.openInYoutubeView,
-                icon: Broken.video,
-                onTap: () {
-                  NamidaNavigator.inst.closeDialog();
-                  Player.inst.playOrPause(0, availableYoutubeIDs, QueueSource.others(title), gentlePlay: true);
-                },
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (isSingle && firstVideolId != null)
-                      FutureBuilder(
-                        future: YoutubeInfoController.utils.getVideoChannelID(firstVideolId),
-                        builder: (context, snapshot) {
-                          final firstVideoChannelId = snapshot.data;
-                          return firstVideoChannelId != null
-                              ? IconButton(
-                                  tooltip: lang.goToChannel,
-                                  icon: Icon(
-                                    Broken.user,
-                                    size: 20.0,
-                                    color: iconColor,
-                                  ),
-                                  iconSize: 20.0,
-                                  onPressed: YTChannelSubpage(channelID: firstVideoChannelId).navigate,
-                                )
-                              : const SizedBox();
-                        },
-                      ),
-                    NamidaPopupWrapper(
-                      childrenDefault: () => isSingle && firstVideolId != null
-                          ? YTUtils.getVideoCardMenuItems(
-                              queueSource: QueueSourceYoutubeID.ytExternalLink,
-                              downloadIndex: null,
-                              totalLength: null,
-                              streamInfoItem: null,
-                              videoId: firstVideolId,
-                              channelID: null,
-                              displayGoToChannel: false,
-                              playlistID: null,
-                              idsNamesLookup: {firstVideolId: tracks.first.title},
-                            )
-                          : YTUtils.getVideosMenuItems(
-                              queueSource: QueueSourceYoutubeID.ytExternalLink,
-                              context: context,
-                              videos: availableYoutubeIDs.toList(),
-                              playlistName: '',
-                            ),
-                      child: MoreIcon(
-                        padding: 8.0,
-                        iconSize: 20.0,
-                        iconColor: iconColor,
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            : null;
-
-        return NamidaDialogTheme(
+        final iconColor = Color.alphaBlend(colorDelightened.withAlpha(120), theme.textTheme.displayMedium!.color!);
+        double horizontalMargin = CustomBlurryDialog.calculateHorizontalMargin(context, 34.0);
+        return AnimatedThemeOrTheme(
           data: theme,
-          child: _ThemedDialog(
+          child: Dialog(
+            backgroundColor: theme.dialogBackgroundColor,
             insetPadding: EdgeInsets.symmetric(horizontal: horizontalMargin, vertical: 24.0),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: kDialogMaxWidth),
-              child: SmoothSingleChildScrollView(
-                child: Column(
-                  children: [
-                    /// Top Widget
-                    NamidaInkWell(
-                      borderRadius: 0.0,
-                      onTap: () {
-                        if (openPlaylistFocusing != null && playlistName != null) {
-                          NamidaOnTaps.inst.onNormalPlaylistTap(playlistName, focusTracks: openPlaylistFocusing);
-                        } else if (isSingle) {
-                          showTrackInfoDialog(
+            clipBehavior: Clip.antiAlias,
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  /// Top Widget
+                  NamidaInkWell(
+                    borderRadius: 0.0,
+                    onTap: () => isSingle
+                        ? showTrackInfoDialog(
                             tracks.first,
                             false,
-                            networkArtworkInfo: networkArtworkInfo,
+                            comingFromQueue: comingFromQueue,
+                            index: index,
                             colorScheme: colorDelightened,
-                            heroTag: heroTag,
-                          );
-                        }
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 14.0),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            const SizedBox(width: 16.0),
-                            if (forceSingleArtwork! && !hasCollageFallback)
-                              NamidaHero(
-                                tag: heroTag,
-                                child: NetworkArtwork.orLocal(
-                                  key: Key(tracks.pathToImage),
-                                  fadeMilliSeconds: 0,
-                                  track: tracks.trackOfImage,
-                                  path: tracks.pathToImage,
-                                  info: networkArtworkInfo,
-                                  thumbnailSize: 60,
-                                  forceSquared: forceSquared,
-                                  borderRadius: isCircle ? 200 : 8.0,
-                                  isCircle: isCircle,
-                                ),
-                              )
-                            else
-                              MultiArtworkContainer(
-                                heroTag: heroTag ?? 'edittags_artwork',
-                                fadeMilliSeconds: 0,
-                                size: 60,
-                                tracks: tracks.toImageTracks(),
-                                fallbackToFolderCover: false,
-                                margin: EdgeInsets.zero,
-                                artworkFile: artworkFile,
+                            queueSource: source,
+                            additionalHero: additionalHero,
+                          )
+                        : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14.0),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          const SizedBox(width: 16.0),
+                          if (forceSingleArtwork! && artworkFile == null)
+                            NamidaHero(
+                              tag: heroTag ?? '$comingFromQueue${index}_sussydialogs_${firstTrack?.path}$additionalHero',
+                              child: ArtworkWidget(
+                                key: Key(tracks.pathToImage),
+                                track: tracks.trackOfImage,
+                                path: tracks.pathToImage,
+                                thumbnailSize: 60,
+                                forceSquared: forceSquared,
+                                borderRadius: isCircle ? 200 : 8.0,
+                                useTrackTileCacheHeight: useTrackTileCacheHeight,
                               ),
-                            const SizedBox(width: 12.0),
-                            Expanded(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.max,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (title.isNotEmpty)
-                                    Text(
-                                      title,
-                                      overflow: TextOverflow.ellipsis,
-                                      maxLines: titleMaxLines,
-                                      style: NText.large
-                                          .of(context)
-                                          .copyWith(
-                                            fontSize: 17.0,
-                                            height: 1.2,
-                                            color: Color.alphaBlend(colorDelightened.withOpacityExt(0.16), NText.medium.of(context).color!),
-                                          ),
+                            )
+                          else
+                            MultiArtworkContainer(
+                              heroTag: heroTag ?? 'edittags_artwork',
+                              size: 60,
+                              tracks: tracks.toImageTracks(),
+                              fallbackToFolderCover: false,
+                              margin: EdgeInsets.zero,
+                              artworkFile: artworkFile,
+                            ),
+                          const SizedBox(width: 12.0),
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.max,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (title.isNotEmpty)
+                                  Text(
+                                    title,
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
+                                    style: theme.textTheme.displayLarge?.copyWith(
+                                      fontSize: 17.0,
+                                      height: 1.2,
+                                      color: Color.alphaBlend(colorDelightened.withAlpha(40), theme.textTheme.displayMedium!.color!),
                                     ),
-                                  if (subtitle.isNotEmpty)
-                                    Text(
-                                      subtitle,
-                                      overflow: TextOverflow.ellipsis,
-                                      maxLines: 1,
-                                      style: NText.medium
-                                          .of(context)
-                                          .copyWith(
-                                            fontSize: 14.0,
-                                            height: 1.1,
-                                            color: Color.alphaBlend(colorDelightened.withOpacityExt(0.31), NText.medium.of(context).color!),
-                                          ),
+                                  ),
+                                if (subtitle.isNotEmpty)
+                                  Text(
+                                    subtitle.overflow,
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
+                                    style: theme.textTheme.displayMedium?.copyWith(
+                                      fontSize: 14.0,
+                                      height: 1.1,
+                                      color: Color.alphaBlend(colorDelightened.withAlpha(80), theme.textTheme.displayMedium!.color!),
                                     ),
-                                  if (thirdLineText.isNotEmpty) ...[
-                                    Text(
-                                      thirdLineText,
-                                      overflow: TextOverflow.ellipsis,
-                                      maxLines: 1,
-                                      style: NText.small
-                                          .of(context)
-                                          .copyWith(
-                                            fontSize: 12.5,
-                                            height: 1.0,
-                                            color: Color.alphaBlend(colorDelightened.withOpacityExt(0.16), NText.medium.of(context).color!),
-                                          ),
+                                  ),
+                                if (thirdLineText.isNotEmpty) ...[
+                                  Text(
+                                    thirdLineText.overflow,
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
+                                    style: theme.textTheme.displaySmall?.copyWith(
+                                      fontSize: 12.5,
+                                      height: 1.0,
+                                      color: Color.alphaBlend(colorDelightened.withAlpha(40), theme.textTheme.displayMedium!.color!),
                                     ),
-                                  ],
-                                ],
-                              ),
+                                  ),
+                                ]
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 16.0),
+                          if (shoulShowPlaylistUtils()) ...[
+                            NamidaIconButton(
+                              icon: Broken.gallery_edit,
+                              onPressed: () async {
+                                if (playlistName == null) return;
+                                final alreadySetArtworkPossible = PlaylistController.inst.getArtworkFileForPlaylist(playlistName);
+                                final alreadySetArtwork = alreadySetArtworkPossible.existsSync() ? alreadySetArtworkPossible : null;
+
+                                void showSnackInfo(bool success) {
+                                  if (success) {
+                                    snackyy(icon: Broken.gallery_edit, message: lang.SUCCEEDED, borderColor: Colors.green);
+                                  } else {
+                                    snackyy(icon: Broken.gallery_edit, message: lang.FAILED, borderColor: Colors.red);
+                                  }
+                                }
+
+                                Future<void> onEdit() async {
+                                  final artworkFile = await NamidaFileBrowser.pickFile(memeType: NamidaStorageFileMemeType.image);
+                                  if (artworkFile != null) {
+                                    final didSet = await PlaylistController.inst.setArtworkForPlaylist(playlistName, artworkFile: artworkFile, artworkBytes: null);
+                                    showSnackInfo(didSet);
+                                  }
+                                }
+
+                                Future<void> onDelete() async {
+                                  final didDelete = await PlaylistController.inst.setArtworkForPlaylist(playlistName, artworkFile: null, artworkBytes: null);
+                                  showSnackInfo(didDelete);
+                                }
+
+                                if (alreadySetArtwork != null) {
+                                  NamidaNavigator.inst.navigateDialog(
+                                    dialog: CustomBlurryDialog(
+                                      title: lang.CONFIGURE,
+                                      bodyText: lang.CHOOSE,
+                                      actions: [
+                                        NamidaButton(
+                                          text: lang.DELETE.toUpperCase(),
+                                          style: ButtonStyle(
+                                            foregroundColor: WidgetStatePropertyAll(Colors.red),
+                                          ),
+                                          onPressed: () async {
+                                            await onDelete();
+                                            NamidaNavigator.inst.closeDialog();
+                                          },
+                                        ),
+                                        NamidaButton(
+                                          text: lang.EDIT.toUpperCase(),
+                                          onPressed: () async {
+                                            await onEdit();
+                                            NamidaNavigator.inst.closeDialog();
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                } else {
+                                  await onEdit();
+                                }
+                              },
                             ),
                             const SizedBox(width: 16.0),
-                            if (isSingle)
-                              _BookmarksChip(
-                                track: tracks.first,
-                                color: colorDelightened,
-                                onTap: () {
-                                  cancelSkipTimer();
-                                  NamidaNavigator.inst.closeDialog();
-                                  showBookmarksSheet(tracks.first);
-                                },
-                              ),
-                            if (chaptersCount > 0)
-                              _MenuCountChip(
-                                icon: Broken.weight_1,
-                                count: chaptersCount,
-                                color: colorDelightened,
-                                onTap: () {
-                                  cancelSkipTimer();
-                                  NamidaNavigator.inst.closeDialog();
-                                  showChaptersSheet(tracks.first);
-                                },
-                              ),
-                            if (customArtworkManager != null) ...[
-                              _ArtworkManager(
-                                customArtworkManager: customArtworkManager,
-                              ),
-                              const SizedBox(width: 16.0),
-                            ] else ...[
-                              Icon(trailingIcon),
-                              const SizedBox(width: 16.0),
-                            ],
+                          ] else ...[
+                            Icon(trailingIcon),
+                            const SizedBox(width: 16.0),
                           ],
-                        ),
+                        ],
                       ),
                     ),
-                    const _ThemedDivider(),
+                  ),
+                  Divider(
+                    color: theme.dividerColor,
+                    thickness: 0.5,
+                    height: 0,
+                  ),
 
-                    /// if the track doesnt exist
-                    errorPlayingTrack != null || tracksExisting.isEmpty
-                        ? Column(
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.all(16.0),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    border: Border.all(
-                                      color: unavailableBorderColor.withOpacityExt(0.3),
-                                    ),
-                                    borderRadius: BorderRadius.circular(12.0.multipliedRadius),
+                  /// if the track doesnt exist
+                  errorPlayingTrack != null || tracksExisting.isEmpty
+                      ? Column(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.all(16.0),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                    color: Colors.red.withValues(alpha: 0.3),
                                   ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(8.0),
-                                    child: NamidaText(
-                                      hasNoTracks
-                                          ? lang.noTracksFound
-                                          : tracksExisting.isEmpty
-                                          ? "${lang.trackNotFound}.\n${lang.promptToChangeTrackPath}"
-                                          : "${lang.errorPlayingTrack}.\n${errorPlayingTrack.toString()}",
-                                      style: NText.medium,
-                                    ),
+                                  borderRadius: BorderRadius.circular(12.0.multipliedRadius),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(8.0),
+                                  child: Text(
+                                    tracksExisting.isEmpty
+                                        ? "${lang.TRACK_NOT_FOUND}.\n${lang.PROMPT_TO_CHANGE_TRACK_PATH}"
+                                        : "${lang.ERROR_PLAYING_TRACK}.\n${errorPlayingTrack.toString()}",
+                                    style: theme.textTheme.displayMedium,
                                   ),
                                 ),
                               ),
-                              if (isSingle) ...[
-                                SmallListTile(
-                                  title: lang.update,
-                                  subtitle: tracks.first.path.toDisplayPath(),
-                                  color: colorDelightened,
-                                  compact: true,
-                                  icon: Broken.document_upload,
-                                  onTap: () async {
-                                    cancelSkipTimer();
-                                    NamidaNavigator.inst.closeDialog();
-                                    if (Indexer.inst.allAudioFiles.value.isEmpty) {
-                                      await Indexer.inst.getAudioFiles();
-                                    }
+                            ),
+                            if (isSingle) ...[
+                              SmallListTile(
+                                title: lang.UPDATE,
+                                subtitle: tracks.first.path,
+                                color: colorDelightened,
+                                compact: true,
+                                icon: Broken.document_upload,
+                                onTap: () async {
+                                  cancelSkipTimer();
+                                  NamidaNavigator.inst.closeDialog();
+                                  if (Indexer.inst.allAudioFiles.value.isEmpty) {
+                                    await Indexer.inst.getAudioFiles();
+                                  }
 
-                                    /// firstly checks if a file exists in current library
-                                    final audioFiles = Indexer.inst.allAudioFiles.value;
-                                    final firstHighMatchesFiles = await getMissingTrackSuggestions(audioFiles);
-                                    if (firstHighMatchesFiles.isNotEmpty) {
-                                      await openDialog(
-                                        (theme) => CustomBlurryDialog(
-                                          title: lang.choose,
-                                          actions: [
-                                            const CancelButton(),
-                                            NamidaButton(
-                                              text: lang.pickFromStorage,
-                                              onTap: () {
-                                                NamidaNavigator.inst.closeDialog();
-                                                pickDirectoryToUpdateTrack();
-                                              },
-                                            ),
-                                          ],
-                                          child: highMatchesWidget(firstHighMatchesFiles, showFullPath: true),
-                                        ),
-                                      );
-                                      return;
-                                    }
-                                    await pickDirectoryToUpdateTrack();
-                                  },
-                                ),
-                                if (errorPlayingTrack != null)
-                                  ObxO(
-                                    rx: Player.inst.playErrorRemainingSecondsToSkip,
-                                    builder: (context, remainingSecondsToSkip) => SmallListTile(
-                                      title: lang.skip,
-                                      subtitle: remainingSecondsToSkip <= 0 ? null : '$remainingSecondsToSkip ${lang.seconds}',
-                                      color: colorDelightened,
-                                      compact: true,
-                                      icon: Broken.next,
-                                      trailing: remainingSecondsToSkip <= 0
-                                          ? null
-                                          : NamidaIconButton(
-                                              icon: Broken.close_circle,
-                                              iconColor: NColors.fixed(Color.alphaBlend(colorDelightened.withOpacityExt(0.47), NText.medium.of(context).color!)),
-                                              onPressed: cancelSkipTimer,
-                                            ),
-                                      onTap: () {
-                                        cancelSkipTimer();
-                                        NamidaNavigator.inst.closeDialog();
-                                        Player.inst.next(jumpChapters: false);
-                                      },
-                                    ),
-                                  ),
-                              ],
-                              ?openInYtViewWidget,
-                              ?removeFromPlaylistListTile,
-                              ?playlistUtilsRow,
-                              ?smartPlaylistUtilsRow,
-                              ?removeQueueTile,
-                              ?advancedStuffListTile,
-                              const SizedBox(height: 8.0),
-                            ],
-                          )
-                        :
-                          /// List Items
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (availableAlbums.length == 1 && albumToAddFrom == null)
-                                SmallListTile(
-                                  color: colorDelightened,
-                                  compact: true,
-                                  title: lang.goToAlbum,
-                                  subtitle: availableAlbums.first.displayAlbumName,
-                                  icon: Broken.music_dashboard,
-                                  onTap: () => NamidaOnTaps.inst.onAlbumTap(availableAlbums.first),
-                                  trailing: NamidaIconButton(
-                                    tooltip: () => lang.addMoreFromThisAlbum,
-                                    icon: Broken.add,
-                                    onPressed: () {
+                                  /// firstly checks if a file exists in current library
+                                  final firstHighMatchesFiles =
+                                      NamidaGenerator.getHighMatcheFilesFromFilename(Indexer.inst.allAudioFiles.value, tracks.first.path.getFilename).toSet();
+                                  if (firstHighMatchesFiles.isNotEmpty) {
+                                    await openDialog(
+                                      (theme) => CustomBlurryDialog(
+                                        title: lang.CHOOSE,
+                                        actions: [
+                                          const CancelButton(),
+                                          NamidaButton(
+                                            text: lang.PICK_FROM_STORAGE,
+                                            onPressed: () {
+                                              NamidaNavigator.inst.closeDialog();
+                                              pickDirectoryToUpdateTrack();
+                                            },
+                                          ),
+                                        ],
+                                        child: highMatchesWidget(firstHighMatchesFiles, showFullPath: true),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  await pickDirectoryToUpdateTrack();
+                                },
+                              ),
+                              if (errorPlayingTrack != null)
+                                ObxO(
+                                  rx: Player.inst.playErrorRemainingSecondsToSkip,
+                                  builder: (context, remainingSecondsToSkip) => SmallListTile(
+                                    title: lang.SKIP,
+                                    subtitle: remainingSecondsToSkip <= 0 ? null : '$remainingSecondsToSkip ${lang.SECONDS}',
+                                    color: colorDelightened,
+                                    compact: true,
+                                    icon: Broken.next,
+                                    trailing: remainingSecondsToSkip <= 0
+                                        ? null
+                                        : NamidaIconButton(
+                                            icon: Broken.close_circle,
+                                            iconColor: namida.context?.defaultIconColor(colorDelightened, theme.textTheme.displayMedium?.color),
+                                            onPressed: cancelSkipTimer,
+                                          ),
+                                    onTap: () {
+                                      cancelSkipTimer();
                                       NamidaNavigator.inst.closeDialog();
-                                      final tracks = availableAlbums.first.getAlbumTracks();
-                                      Player.inst.addToQueue(tracks, insertNext: true, insertionType: QueueInsertionType.moreAlbum);
+                                      Player.inst.next();
                                     },
-                                    onLongPress: () => showQueueInsertionConfigDialog(QueueInsertionType.moreAlbum, title: lang.addMoreFromThisAlbum),
                                   ),
                                 ),
-                              if (availableAlbums.length == 1 && albumToAddFrom != null)
-                                SmallListTile(
-                                  color: colorDelightened,
-                                  compact: true,
-                                  title: lang.addMoreFromToQueue(media: '"${albumToAddFrom.displayAlbumName}"'),
-                                  icon: Broken.music_dashboard,
-                                  onTap: () {
-                                    final tracks = albumToAddFrom.getAlbumTracks();
+                            ],
+                            advancedStuffListTile,
+                            if (removeFromPlaylistListTile != null) removeFromPlaylistListTile,
+                            if (playlistUtilsRow != null) playlistUtilsRow,
+                            if (removeQueueTile != null) removeQueueTile,
+                            const SizedBox(height: 8.0),
+                          ],
+                        )
+                      :
+
+                      /// List Items
+                      Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (availableAlbums.length == 1 && albumToAddFrom == null)
+                              SmallListTile(
+                                color: colorDelightened,
+                                compact: true,
+                                title: lang.GO_TO_ALBUM,
+                                subtitle: availableAlbums.first.$1,
+                                icon: Broken.music_dashboard,
+                                onTap: () => NamidaOnTaps.inst.onAlbumTap(availableAlbums.first.$2),
+                                trailing: IconButton(
+                                  tooltip: lang.ADD_MORE_FROM_THIS_ALBUM,
+                                  onPressed: () {
+                                    NamidaNavigator.inst.closeDialog();
+                                    final tracks = availableAlbums.first.$2.getAlbumTracks();
                                     Player.inst.addToQueue(tracks, insertNext: true, insertionType: QueueInsertionType.moreAlbum);
                                   },
-                                  onLongPress: () => showQueueInsertionConfigDialog(QueueInsertionType.moreAlbum, title: lang.addMoreFromThisAlbum),
-                                  trailing: IgnorePointer(
-                                    child: IconButton(
-                                      onPressed: () {},
-                                      icon: const Icon(Broken.add),
-                                    ),
-                                  ),
+                                  icon: const Icon(Broken.add),
                                 ),
-
-                              if (availableAlbums.length > 1)
-                                NamidaExpansionTile(
-                                  initiallyExpanded: availableAlbums.length < 5,
-                                  icon: Broken.music_dashboard,
-                                  iconColor: iconColor,
-                                  titleText: lang.goToAlbum,
-                                  textColorScheme: colorDelightened,
-                                  childrenPadding: const EdgeInsetsDirectional.only(end: 20.0),
-                                  showRail: false,
-                                  trailingBuilder: (iconWidget) => Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      _AddMoreFromPicker(
-                                        insertionType: QueueInsertionType.moreAlbum,
-                                        tooltip: lang.addMoreFromThisAlbum,
-                                        items: () => availableAlbums.map(
-                                          (e) => NamidaPopupItem(
-                                            icon: Broken.music_dashboard,
-                                            title: e.displayAlbumName,
-                                            onTap: () => Player.inst.addToQueue(e.getAlbumTracks(), insertNext: true, insertionType: QueueInsertionType.moreAlbum),
-                                          ),
-                                        ),
-                                      ),
-                                      iconWidget,
-                                    ],
-                                  ),
-                                  children: [
-                                    Wrap(
-                                      alignment: WrapAlignment.start,
-                                      children: [
-                                        ...availableAlbums.map(
-                                          (e) => _SmallUnderlinedChip(
-                                            text: e.displayAlbumName,
-                                            onTap: () => NamidaOnTaps.inst.onAlbumTap(e),
-                                            onLongPress: () => Player.inst.addToQueue(e.getAlbumTracks(), insertNext: true, insertionType: QueueInsertionType.moreAlbum),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              if (artistToAddFrom != null)
-                                SmallListTile(
-                                  color: colorDelightened,
-                                  compact: true,
-                                  title: lang.addMoreFromToQueue(media: '"$artistToAddFrom"'),
-                                  icon: Broken.microphone,
-                                  onTap: () {
-                                    NamidaNavigator.inst.closeDialog();
-                                    final tracks = artistToAddFrom.getArtistTracks();
-                                    Player.inst.addToQueue(tracks, insertNext: true, insertionType: QueueInsertionType.moreArtist);
-                                  },
-                                  onLongPress: () => showQueueInsertionConfigDialog(QueueInsertionType.moreArtist, title: lang.addMoreFromThisArtist),
-                                  trailing: IgnorePointer(
-                                    child: IconButton(
-                                      onPressed: () {},
-                                      icon: const Icon(Broken.add),
-                                    ),
-                                  ),
-                                ),
-                              if (artistToAddFrom == null && availableArtists.length == 1)
-                                SmallListTile(
-                                  color: colorDelightened,
-                                  compact: true,
-                                  title: lang.goToArtist,
-                                  subtitle: availableArtists.first,
-                                  icon: Broken.microphone,
-                                  onTap: () => NamidaOnTaps.inst.onArtistTap(availableArtists.first, MediaType.artist),
-                                  trailing: NamidaIconButton(
-                                    tooltip: () => lang.addMoreFromThisArtist,
-                                    icon: Broken.add,
-                                    onPressed: () {
-                                      final tracks = availableArtists.first.getArtistTracks();
-                                      Player.inst.addToQueue(tracks, insertNext: true, insertionType: QueueInsertionType.moreArtist);
-                                    },
-                                    onLongPress: () => showQueueInsertionConfigDialog(QueueInsertionType.moreArtist, title: lang.addMoreFromThisArtist),
-                                  ),
-                                ),
-
-                              if (artistToAddFrom == null && availableArtists.length > 1)
-                                NamidaExpansionTile(
-                                  initiallyExpanded: availableArtists.length < 5,
-                                  icon: Broken.profile_2user,
-                                  iconColor: iconColor,
-                                  titleText: lang.goToArtist,
-                                  textColorScheme: colorDelightened,
-                                  childrenPadding: const EdgeInsetsDirectional.only(end: 20.0),
-                                  showRail: false,
-                                  trailingBuilder: (iconWidget) => Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      _AddMoreFromPicker(
-                                        insertionType: QueueInsertionType.moreArtist,
-                                        tooltip: lang.addMoreFromThisArtist,
-                                        items: () => availableArtists.map(
-                                          (e) => NamidaPopupItem(
-                                            icon: Broken.microphone,
-                                            title: e,
-                                            onTap: () => Player.inst.addToQueue(e.getArtistTracks(), insertNext: true, insertionType: QueueInsertionType.moreArtist),
-                                          ),
-                                        ),
-                                      ),
-                                      iconWidget,
-                                    ],
-                                  ),
-                                  children: [
-                                    Wrap(
-                                      alignment: WrapAlignment.start,
-                                      children: [
-                                        ...availableArtists.map(
-                                          (e) => _SmallUnderlinedChip(
-                                            text: e,
-                                            onTap: () => NamidaOnTaps.inst.onArtistTap(e, MediaType.artist),
-                                            onLongPress: () => Player.inst.addToQueue(e.getArtistTracks(), insertNext: true, insertionType: QueueInsertionType.moreArtist),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-
-                              /// Folders
-                              if (availableFolders.length == 1)
-                                SmallListTile(
-                                  color: colorDelightened,
-                                  compact: true,
-                                  title: lang.goToFolder,
-                                  subtitle: availableFolders.first.folderNameAvoidingConflicts(),
-                                  icon: availableFolders.first is VideoFolder ? Broken.video_play : Broken.folder,
-                                  onTap: () {
-                                    NamidaNavigator.inst.closeDialog();
-                                    NamidaOnTaps.inst.onFolderTapNavigate(availableFolders.first, null, trackToScrollTo: tracks.firstOrNull);
-                                  },
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (NamidaChannel.inst.canOpenFileInExplorer && (tracksExisting.isNotEmpty || folder != null))
-                                        IconButton(
-                                          tooltip: lang.openInFileExplorer,
-                                          onPressed: () {
-                                            final existingTrackPath = tracksExisting.firstOrNull?.asPhysical()?.path;
-                                            if (existingTrackPath != null) {
-                                              NamidaChannel.inst.openFileInExplorer(existingTrackPath);
-                                            } else {
-                                              NamidaChannel.inst.openFileInExplorer(availableFolders.first.path, isDirectory: true);
-                                            }
-                                          },
-                                          icon: const Icon(
-                                            Broken.export_1,
-                                            size: 20.0,
-                                          ),
-                                        ),
-                                      NamidaIconButton(
-                                        tooltip: () => lang.addMoreFromThisFolder,
-                                        icon: Broken.add,
-                                        onPressed: () {
-                                          final tracks = availableFolders.first.tracksDedicated();
-                                          Player.inst.addToQueue(tracks, insertNext: true, insertionType: QueueInsertionType.moreFolder);
-                                        },
-                                        onLongPress: () => showQueueInsertionConfigDialog(QueueInsertionType.moreFolder, title: lang.addMoreFromThisFolder),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-
-                              if (!isSingle)
-                                SmallListTile(
-                                  color: colorDelightened,
-                                  compact: false,
-                                  title: lang.playAll,
-                                  icon: Broken.play_circle,
-                                  onTap: () {
-                                    NamidaNavigator.inst.closeDialog();
-                                    Player.inst.playOrPause(0, tracks, source);
-                                  },
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (showPlayAllReverse)
-                                        IconButton(
-                                          tooltip: "${lang.playAll} (${lang.reverseOrder})",
-                                          icon: StackedIcon(
-                                            baseIcon: Broken.play_cricle,
-                                            secondaryIcon: Broken.arrow_swap,
-                                            iconSize: 20.0,
-                                            secondaryIconSize: 10.0,
-                                            baseIconColor: NColors.fixed(iconColor),
-                                          ),
-                                          iconSize: 20.0,
-                                          onPressed: () {
-                                            NamidaNavigator.inst.closeDialog();
-                                            Player.inst.playOrPause(0, tracks.reversed, source);
-                                          },
-                                        ),
-                                      IconButton(
-                                        tooltip: "${lang.playAll} (${lang.advanced})",
-                                        icon: Icon(
-                                          Broken.setting_4,
-                                          size: 20.0,
-                                          color: iconColor,
-                                        ),
-                                        iconSize: 20.0,
-                                        onPressed: () {
-                                          NamidaNavigator.inst.closeDialog();
-                                          showAdvancedPlayDialog(() => tracks, source);
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                ),
-
-                              if (!isSingle)
-                                SmallListTile(
-                                  color: colorDelightened,
-                                  compact: false,
-                                  title: lang.shuffle,
-                                  icon: Broken.shuffle,
-                                  onTap: () {
-                                    NamidaNavigator.inst.closeDialog();
-                                    Player.inst.playOrPause(0, tracks, source, shuffle: true);
-                                  },
-                                  trailing: IconButton(
-                                    tooltip: "${lang.shuffle} (${lang.advanced})",
-                                    icon: Icon(
-                                      Broken.setting_4,
-                                      size: 20.0,
-                                      color: iconColor,
-                                    ),
-                                    iconSize: 20.0,
-                                    onPressed: () {
-                                      NamidaNavigator.inst.closeDialog();
-                                      showAdvancedShuffleDialog(() => tracks, source);
-                                    },
-                                  ),
-                                ),
-
-                              if (!isSingle)
-                                SmallListTile(
-                                  color: colorDelightened,
-                                  compact: false,
-                                  title: lang.addToPlaylist,
-                                  icon: Broken.music_library_2,
-                                  onTap: () {
-                                    NamidaNavigator.inst.closeDialog();
-                                    showAddToPlaylistDialog(tracks);
-                                  },
-                                ),
-
-                              if (!isSingle)
-                                SmallListTile(
-                                  color: colorDelightened,
-                                  compact: false,
-                                  title: lang.stats,
-                                  icon: Broken.chart_2,
-                                  onTap: () {
-                                    NamidaNavigator.inst.closeDialog();
-                                    showTracksStatsCardDialog(
-                                      tracks: tracks,
-                                      title: title,
-                                      subtitle: subtitle,
-                                      isCircle: isCircle,
-                                    );
-                                  },
-                                ),
-
+                              ),
+                            if (availableAlbums.length == 1 && albumToAddFrom != null)
                               SmallListTile(
                                 color: colorDelightened,
-                                compact: false,
-                                title: lang.editTags,
-                                icon: Broken.edit,
+                                compact: true,
+                                title: lang.ADD_MORE_FROM_TO_QUEUE.replaceFirst('_MEDIA_', '"${albumToAddFrom.$1}"'),
+                                icon: Broken.music_dashboard,
                                 onTap: () {
-                                  final trs = tracks.asPhysicalOrError();
-                                  if (trs.isEmpty) return;
-                                  NamidaNavigator.inst.closeDialog();
-                                  showEditTracksTagsDialog(trs, colorDelightened, isAlbum: albumToAddFrom != null);
+                                  final tracks = albumToAddFrom.$2.getAlbumTracks();
+                                  Player.inst.addToQueue(tracks, insertNext: true, insertionType: QueueInsertionType.moreAlbum);
                                 },
-                                trailing: isSingle
-                                    ? IconButton(
-                                        tooltip: lang.lyrics,
-                                        icon: FutureBuilder(
-                                          future: LrcSearchUtilsSelectable(tracks.first.toTrackExt(), tracks.first).hasLyrics(),
-                                          builder: (context, snapshot) {
-                                            return snapshot.data == true
-                                                ? StackedIcon(
-                                                    baseIcon: Broken.document,
-                                                    secondaryIcon: Broken.tick_circle,
-                                                    iconSize: 20.0,
-                                                    secondaryIconSize: 10.0,
-                                                    baseIconColor: NColors.fixed(iconColor),
-                                                    secondaryIconColor: NColors.fixed(iconColor),
-                                                  )
-                                                : Icon(
-                                                    Broken.document,
-                                                    size: 20.0,
-                                                    color: iconColor,
-                                                  );
-                                          },
-                                        ),
-                                        iconSize: 20.0,
-                                        onPressed: () => showLRCSetDialog(tracks.first, colorDelightened),
-                                      )
-                                    : IconButton(
-                                        tooltip: lang.setRating,
-                                        icon: Icon(
-                                          Broken.grammerly,
-                                          size: 20.0,
-                                          color: iconColor,
-                                        ),
-                                        iconSize: 20.0,
-                                        onPressed: setTrackStatsDialog,
-                                      ),
-                              ),
-                              SmallListTile(
-                                color: colorDelightened,
-                                compact: false,
-                                title: localEditMenuTitle,
-                                icon: Broken.edit_2,
-                                onTap: () {
-                                  NamidaNavigator.inst.closeDialog();
-                                  showLocalEditDialog(tracks);
-                                },
-                              ),
-                              ?serverCacheListTile,
-
-                              // --- Advanced dialog
-                              ?advancedStuffListTile,
-
-                              ?openInYtViewWidget,
-
-                              ?removeQueueTile,
-
-                              if (Player.inst.currentItem.value is Selectable && Player.inst.latestInsertedIndex > Player.inst.currentIndex.value)
-                                () {
-                                  final playAfterTrack = (Player.inst.currentQueue.value[Player.inst.latestInsertedIndex] as Selectable).track;
-                                  return SmallListTile(
-                                    color: colorDelightened,
-                                    compact: true,
-                                    title: '${lang.playAfter}: ${(Player.inst.latestInsertedIndex - Player.inst.currentIndex.value).displayTrackKeyword}',
-                                    subtitle: [playAfterTrack.artistsList.firstOrNull, playAfterTrack.title].joinText(separator: ' - '),
-                                    icon: Broken.hierarchy_square,
-                                    onTap: () {
-                                      NamidaNavigator.inst.closeDialog();
-                                      Player.inst.addToQueue(tracks, insertAfterLatest: true, showSnackBar: !isSingle);
-                                    },
-                                    onLongPress: isSingleAndFromQueue ? () => Player.inst.moveToAfterLatestInserted(index).closeDialog() : null,
-                                  );
-                                }(),
-
-                              if (isSingleAndCurrentTrack)
-                                ObxO(
-                                  rx: numberOfRepeats,
-                                  builder: (context, repeats) => SmallListTile(
-                                    color: colorDelightened,
-                                    compact: true,
-                                    title: lang.repeatForNTimes(number: repeats),
-                                    icon: Broken.cd,
-                                    onTap: () {
-                                      NamidaNavigator.inst.closeDialog();
-                                      Player.inst.setRepeatMode(PlayerRepeatMode.forNtimes, times: repeats);
-                                    },
-                                    trailing: NumberOfRepeatsWidgetProvider(
-                                      numberOfRepeatsRx: numberOfRepeats,
-                                      iconColor: NColors.fixed(iconColor),
-                                      iconSize: 20.0,
-                                    ),
+                                trailing: IgnorePointer(
+                                  child: IconButton(
+                                    onPressed: () {},
+                                    icon: const Icon(Broken.add),
                                   ),
                                 ),
+                              ),
 
-                              ?removeFromPlaylistListTile,
-
-                              /// Track Utils
-                              if (isSingle && playlistUtilsRow == null && smartPlaylistUtilsRow == null)
-                                Row(
-                                  children: [
-                                    const SizedBox(width: 24.0),
-                                    Expanded(
-                                      child: bigIcon(
-                                        Broken.music_library_2,
-                                        () => lang.addToPlaylist,
-                                        () {
-                                          NamidaNavigator.inst.closeDialog();
-                                          showAddToPlaylistDialog(tracks);
-                                        },
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8.0),
-                                    Expanded(
-                                      child: stopAfterItems != null
-                                          ? () {
-                                              final alreadySleeping = Player.inst.isSleepingAfterItems(stopAfterItems);
-                                              return bigIcon(
-                                                alreadySleeping ? Broken.pause_circle_filled : Broken.pause_circle,
-                                                () => lang.stopAfterThisTrack,
-                                                () {
-                                                  NamidaNavigator.inst.closeDialog();
-                                                  Player.inst.toggleStopAfterItems(stopAfterItems);
-                                                },
-                                              );
-                                            }()
-                                          : bigIcon(
-                                              Broken.play_circle,
-                                              () => isSingle ? lang.play : lang.playAll,
-                                              () {
-                                                NamidaNavigator.inst.closeDialog();
-                                                Player.inst.playOrPause(0, tracks, source);
-                                              },
-                                            ),
-                                    ),
-                                    const SizedBox(width: 8.0),
-                                    Expanded(
-                                      child: statsWrapper == null
-                                          ? bigIcon(
-                                              Broken.grammerly,
-                                              () => lang.setRating,
-                                              setTrackStatsDialog,
-                                            )
-                                          : ObxO(
-                                              rx: statsWrapper,
-                                              builder: (context, stats) => bigIcon(
-                                                Broken.grammerly,
-                                                () => lang.setRating,
-                                                setTrackStatsDialog,
-                                                subtitle: stats.rating <= 0 ? '' : ' ${stats.rating}%', // nbsp to avoid splitting to new line anyway
-                                              ),
-                                            ),
-                                    ),
-                                    if (isSingle) ...[
-                                      const SizedBox(width: 8.0),
-                                      Expanded(
-                                        child: bigIcon(
-                                          Broken.edit_2,
-                                          () => lang.setYoutubeLink,
-                                          () => showSetYTLinkCommentDialog(tracks.first, colorDelightened),
-                                          iconWidget: StackedIcon(
-                                            baseIcon: Broken.edit_2,
-                                            secondaryIcon: Broken.video_square,
-                                            baseIconColor: NColors.fixed(iconColor),
-                                            secondaryIconColor: NColors.fixed(iconColor),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8.0),
-                                      Expanded(
-                                        child: bigIcon(
-                                          Broken.login_1,
-                                          () => lang.openYoutubeLink,
-                                          openYoutubeLink,
-                                        ),
-                                      ),
-                                    ],
-                                    const SizedBox(width: 24.0),
-                                  ],
-                                ),
-
-                              ?playlistUtilsRow,
-
-                              ?smartPlaylistUtilsRow,
-
-                              const SizedBox(height: 4.0),
-
-                              const _ThemedDivider(),
-
-                              /// bottom 2 tiles
-                              Row(
+                            if (availableAlbums.length > 1)
+                              NamidaExpansionTile(
+                                icon: Broken.music_dashboard,
+                                iconColor: iconColor,
+                                titleText: lang.GO_TO_ALBUM,
+                                textColorScheme: colorDelightened,
+                                childrenPadding: const EdgeInsets.only(left: 20.0, right: 20.0, bottom: 12.0, top: 0),
                                 children: [
-                                  Expanded(
-                                    child: SmallListTile(
-                                      color: colorDelightened,
-                                      compact: false,
-                                      title: lang.playNext,
-                                      icon: Broken.next,
-                                      onTap: () {
-                                        NamidaNavigator.inst.closeDialog();
-                                        Player.inst.addToQueue(tracks, insertNext: true, showSnackBar: !isSingle);
-                                      },
-                                      onLongPress: moveToNextInQueue,
-                                    ),
-                                  ),
-                                  const NContainer(
-                                    width: 0.5,
-                                    height: 30,
-                                    color: NColors.divider,
-                                  ),
-                                  Expanded(
-                                    child: SmallListTile(
-                                      color: colorDelightened,
-                                      compact: false,
-                                      title: lang.playLast,
-                                      icon: Broken.play_cricle,
-                                      onTap: () {
-                                        NamidaNavigator.inst.closeDialog();
-                                        Player.inst.addToQueue(tracks, showSnackBar: !isSingle);
-                                      },
-                                      onLongPress: moveToLastInQueue,
-                                    ),
-                                  ),
+                                  Wrap(
+                                    alignment: WrapAlignment.start,
+                                    children: [
+                                      ...availableAlbums.map(
+                                        (e) => _SmallUnderlinedChip(
+                                          text: e.$1,
+                                          textTheme: theme.textTheme,
+                                          onTap: () => NamidaOnTaps.inst.onAlbumTap(e.$2),
+                                        ),
+                                      ),
+                                    ],
+                                  )
                                 ],
                               ),
-                            ],
-                          ),
-                  ],
-                ),
+                            if (artistToAddFrom != null)
+                              SmallListTile(
+                                color: colorDelightened,
+                                compact: true,
+                                title: lang.ADD_MORE_FROM_TO_QUEUE.replaceFirst('_MEDIA_', '"$artistToAddFrom"'),
+                                icon: Broken.microphone,
+                                onTap: () {
+                                  NamidaNavigator.inst.closeDialog();
+                                  final tracks = artistToAddFrom.getArtistTracks();
+                                  Player.inst.addToQueue(tracks, insertNext: true, insertionType: QueueInsertionType.moreArtist);
+                                },
+                                trailing: IgnorePointer(
+                                  child: IconButton(
+                                    onPressed: () {},
+                                    icon: const Icon(Broken.add),
+                                  ),
+                                ),
+                              ),
+                            if (artistToAddFrom == null && availableArtists.length == 1)
+                              SmallListTile(
+                                color: colorDelightened,
+                                compact: true,
+                                title: lang.GO_TO_ARTIST,
+                                subtitle: availableArtists.first,
+                                icon: Broken.microphone,
+                                onTap: () => NamidaOnTaps.inst.onArtistTap(availableArtists.first, MediaType.artist),
+                                trailing: IconButton(
+                                  tooltip: lang.ADD_MORE_FROM_THIS_ARTIST,
+                                  onPressed: () {
+                                    final tracks = availableArtists.first.getArtistTracks();
+                                    Player.inst.addToQueue(tracks, insertNext: true, insertionType: QueueInsertionType.moreArtist);
+                                  },
+                                  icon: const Icon(Broken.add),
+                                ),
+                              ),
+
+                            if (artistToAddFrom == null && availableArtists.length > 1)
+                              NamidaExpansionTile(
+                                icon: Broken.profile_2user,
+                                iconColor: iconColor,
+                                titleText: lang.GO_TO_ARTIST,
+                                textColorScheme: colorDelightened,
+                                childrenPadding: const EdgeInsets.only(left: 20.0, right: 20.0, bottom: 12.0, top: 0),
+                                children: [
+                                  Wrap(
+                                    alignment: WrapAlignment.start,
+                                    children: [
+                                      ...availableArtists.map(
+                                        (e) => _SmallUnderlinedChip(
+                                          text: e,
+                                          textTheme: theme.textTheme,
+                                          onTap: () => NamidaOnTaps.inst.onArtistTap(e, MediaType.artist),
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                ],
+                              ),
+
+                            /// Folders
+                            if (availableFolders.length == 1)
+                              SmallListTile(
+                                color: colorDelightened,
+                                compact: true,
+                                title: lang.GO_TO_FOLDER,
+                                subtitle: availableFolders.first.folderNameAvoidingConflicts(),
+                                icon: availableFolders.first is VideoFolder ? Broken.video_play : Broken.folder,
+                                onTap: () {
+                                  NamidaNavigator.inst.closeDialog();
+                                  NamidaOnTaps.inst.onFolderTapNavigate(availableFolders.first, trackToScrollTo: tracks.first);
+                                },
+                                trailing: IconButton(
+                                  tooltip: lang.ADD_MORE_FROM_THIS_FOLDER,
+                                  onPressed: () {
+                                    final tracks = availableFolders.first.tracks();
+                                    Player.inst.addToQueue(tracks, insertNext: true, insertionType: QueueInsertionType.moreFolder);
+                                  },
+                                  icon: const Icon(Broken.add),
+                                ),
+                              ),
+
+                            if (!isSingle)
+                              SmallListTile(
+                                color: colorDelightened,
+                                compact: false,
+                                title: lang.SHARE,
+                                icon: Broken.share,
+                                trailing: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6.0),
+                                  child: ObxO(
+                                    rx: isLoadingFilesToShare,
+                                    builder: (context, loading) => loading ? const LoadingIndicator() : const SizedBox(),
+                                  ),
+                                ),
+                                onTap: () async {
+                                  isLoadingFilesToShare.value = true;
+                                  await Share.shareXFiles(tracksExisting.mapped((e) => XFile(e.path)));
+                                  isLoadingFilesToShare.value = false;
+                                  NamidaNavigator.inst.closeDialog();
+                                },
+                              ),
+
+                            if (!isSingle)
+                              SmallListTile(
+                                color: colorDelightened,
+                                compact: false,
+                                title: lang.PLAY_ALL,
+                                icon: Broken.play_circle,
+                                onTap: () {
+                                  NamidaNavigator.inst.closeDialog();
+                                  Player.inst.playOrPause(0, tracks, source);
+                                },
+                                trailing: showPlayAllReverse
+                                    ? IconButton(
+                                        tooltip: "${lang.PLAY_ALL} (${lang.REVERSE_ORDER})",
+                                        icon: StackedIcon(
+                                          baseIcon: Broken.play_cricle,
+                                          secondaryIcon: Broken.arrow_swap,
+                                          iconSize: 20.0,
+                                          secondaryIconSize: 10.0,
+                                          baseIconColor: iconColor,
+                                        ),
+                                        iconSize: 20.0,
+                                        onPressed: () {
+                                          NamidaNavigator.inst.closeDialog();
+                                          Player.inst.playOrPause(0, tracks.reversed, source);
+                                        },
+                                      )
+                                    : null,
+                              ),
+
+                            if (!isSingle)
+                              SmallListTile(
+                                color: colorDelightened,
+                                compact: false,
+                                title: lang.SHUFFLE,
+                                icon: Broken.shuffle,
+                                onTap: () {
+                                  NamidaNavigator.inst.closeDialog();
+                                  Player.inst.playOrPause(0, tracks, source, shuffle: true);
+                                },
+                              ),
+
+                            SmallListTile(
+                              color: colorDelightened,
+                              compact: false,
+                              title: lang.ADD_TO_PLAYLIST,
+                              icon: Broken.music_library_2,
+                              onTap: () {
+                                NamidaNavigator.inst.closeDialog();
+                                showAddToPlaylistDialog(tracks);
+                              },
+                            ),
+                            SmallListTile(
+                              color: colorDelightened,
+                              compact: false,
+                              title: lang.EDIT_TAGS,
+                              icon: Broken.edit,
+                              onTap: () {
+                                NamidaNavigator.inst.closeDialog();
+                                showEditTracksTagsDialog(tracks, colorDelightened);
+                              },
+                              trailing: isSingle
+                                  ? IconButton(
+                                      tooltip: lang.LYRICS,
+                                      icon: LrcSearchUtilsSelectable(tracks.first.toTrackExt(), tracks.first).hasLyrics()
+                                          ? StackedIcon(
+                                              baseIcon: Broken.document,
+                                              secondaryIcon: Broken.tick_circle,
+                                              iconSize: 20.0,
+                                              secondaryIconSize: 10.0,
+                                              baseIconColor: iconColor,
+                                            )
+                                          : Icon(
+                                              Broken.document,
+                                              size: 20.0,
+                                              color: iconColor,
+                                            ),
+                                      iconSize: 20.0,
+                                      onPressed: () => showLRCSetDialog(tracks.first, colorDelightened),
+                                    )
+                                  : null,
+                            ),
+                            // --- Advanced dialog
+                            advancedStuffListTile,
+
+                            if (availableYoutubeIDs.isNotEmpty)
+                              SmallListTile(
+                                color: colorDelightened,
+                                compact: true,
+                                title: lang.OPEN_IN_YOUTUBE_VIEW,
+                                icon: Broken.video,
+                                onTap: () {
+                                  NamidaNavigator.inst.closeDialog();
+                                  Player.inst.playOrPause(0, availableYoutubeIDs, QueueSource.others);
+                                },
+                                trailing: isSingle && firstVideoChannelId != null
+                                    ? IconButton(
+                                        tooltip: lang.GO_TO_CHANNEL,
+                                        icon: Icon(
+                                          Broken.user,
+                                          size: 20.0,
+                                          color: iconColor,
+                                        ),
+                                        iconSize: 20.0,
+                                        onPressed: YTChannelSubpage(channelID: firstVideoChannelId).navigate,
+                                      )
+                                    : null,
+                              ),
+
+                            if (removeQueueTile != null) removeQueueTile,
+
+                            if (Player.inst.currentItem.value is Selectable && Player.inst.latestInsertedIndex != Player.inst.currentIndex.value)
+                              () {
+                                final playAfterTrack = (Player.inst.currentQueue.value[Player.inst.latestInsertedIndex] as Selectable).track;
+                                return SmallListTile(
+                                  color: colorDelightened,
+                                  compact: true,
+                                  title: '${lang.PLAY_AFTER}: ${(Player.inst.latestInsertedIndex - Player.inst.currentIndex.value).displayTrackKeyword}',
+                                  subtitle: [playAfterTrack.artistsList.firstOrNull, playAfterTrack.title].joinText(separator: ' - '),
+                                  icon: Broken.hierarchy_square,
+                                  onTap: () {
+                                    NamidaNavigator.inst.closeDialog();
+                                    Player.inst.addToQueue(tracks, insertAfterLatest: true, showSnackBar: !isSingle);
+                                  },
+                                );
+                              }(),
+
+                            if (isSingle && tracks.first == Player.inst.currentTrack?.track)
+                              ObxO(
+                                rx: numberOfRepeats,
+                                builder: (context, repeats) => SmallListTile(
+                                  color: colorDelightened,
+                                  compact: true,
+                                  title: lang.REPEAT_FOR_N_TIMES.replaceFirst('_NUM_', repeats.toString()),
+                                  icon: Broken.cd,
+                                  onTap: () {
+                                    NamidaNavigator.inst.closeDialog();
+                                    settings.player.save(repeatMode: RepeatMode.forNtimes);
+                                    Player.inst.updateNumberOfRepeats(repeats);
+                                  },
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      NamidaIconButton(
+                                        icon: Broken.minus_cirlce,
+                                        onPressed: () => numberOfRepeats.value = (numberOfRepeats.value - 1).clamp(1, 20),
+                                        iconSize: 20.0,
+                                        iconColor: iconColor,
+                                      ),
+                                      NamidaIconButton(
+                                        icon: Broken.add_circle,
+                                        onPressed: () => numberOfRepeats.value = (numberOfRepeats.value + 1).clamp(1, 20),
+                                        iconSize: 20.0,
+                                        iconColor: iconColor,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+
+                            if (removeFromPlaylistListTile != null) removeFromPlaylistListTile,
+
+                            if (playlistUtilsRow != null) playlistUtilsRow,
+
+                            /// Track Utils
+                            /// todo: support for multiple tracks editing
+                            if (isSingle)
+                              Row(
+                                children: [
+                                  const SizedBox(width: 24.0),
+                                  Expanded(
+                                    child: bigIcon(
+                                      Broken.share,
+                                      iconWidget: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Broken.share,
+                                            color: iconColor,
+                                          ),
+                                          ObxO(
+                                            rx: isLoadingFilesToShare,
+                                            builder: (context, loading) => Padding(
+                                              padding: const EdgeInsets.only(top: 2.0),
+                                              child: const LoadingIndicator().animateEntrance(
+                                                showWhen: loading,
+                                                allCurves: Curves.fastEaseInToSlowEaseOut,
+                                                durationMS: 200,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      () => lang.SHARE,
+                                      () async {
+                                        isLoadingFilesToShare.value = true;
+                                        await Share.shareXFiles(tracksExisting.mapped((e) => XFile(e.path)));
+                                        isLoadingFilesToShare.value = false;
+                                        NamidaNavigator.inst.closeDialog();
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8.0),
+                                  Expanded(
+                                    child: isSingle && tracks.first == Player.inst.currentTrack?.track
+                                        ? bigIcon(
+                                            Broken.pause_circle,
+                                            iconWidget: NamidaOpacity(
+                                              opacity: Player.inst.sleepTimerConfig.value.sleepAfterItems == 1 ? 0.6 : 1.0,
+                                              child: IgnorePointer(
+                                                ignoring: Player.inst.sleepTimerConfig.value.sleepAfterItems == 1,
+                                                child: Icon(
+                                                  Broken.pause_circle,
+                                                  color: iconColor,
+                                                ),
+                                              ),
+                                            ),
+                                            () => lang.STOP_AFTER_THIS_TRACK,
+                                            () {
+                                              if (Player.inst.sleepTimerConfig.value.sleepAfterItems == 1) return;
+                                              NamidaNavigator.inst.closeDialog();
+                                              Player.inst.updateSleepTimerValues(enableSleepAfterItems: true, sleepAfterItems: 1);
+                                            },
+                                          )
+                                        : bigIcon(
+                                            Broken.play_circle,
+                                            () => isSingle ? lang.PLAY : lang.PLAY_ALL,
+                                            () {
+                                              NamidaNavigator.inst.closeDialog();
+                                              Player.inst.playOrPause(0, tracks, source);
+                                            },
+                                          ),
+                                  ),
+                                  const SizedBox(width: 8.0),
+                                  Expanded(
+                                    child: statsWrapper == null
+                                        ? bigIcon(
+                                            Broken.grammerly,
+                                            () => lang.SET_RATING,
+                                            setTrackStatsDialog,
+                                          )
+                                        : ObxO(
+                                            rx: statsWrapper,
+                                            builder: (context, stats) => bigIcon(
+                                              Broken.grammerly,
+                                              () => lang.SET_RATING,
+                                              setTrackStatsDialog,
+                                              subtitle: stats.rating == 0 ? '' : ' ${stats.rating}%',
+                                            ),
+                                          ),
+                                  ),
+                                  if (isSingle) ...[
+                                    const SizedBox(width: 8.0),
+                                    Expanded(
+                                      child: bigIcon(
+                                        Broken.edit_2,
+                                        () => lang.SET_YOUTUBE_LINK,
+                                        () => showSetYTLinkCommentDialog(tracks, colorDelightened),
+                                        iconWidget: StackedIcon(
+                                          baseIcon: Broken.edit_2,
+                                          secondaryIcon: Broken.video_square,
+                                          baseIconColor: iconColor,
+                                          secondaryIconColor: iconColor,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8.0),
+                                    Expanded(
+                                      child: bigIcon(
+                                        Broken.login_1,
+                                        () => lang.OPEN_YOUTUBE_LINK,
+                                        openYoutubeLink,
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(width: 24.0),
+                                ],
+                              ),
+                            const SizedBox(height: 4.0),
+
+                            Divider(
+                              color: theme.dividerColor,
+                              thickness: 0.5,
+                              height: 0,
+                            ),
+
+                            /// bottom 2 tiles
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: SmallListTile(
+                                    color: colorDelightened,
+                                    compact: false,
+                                    title: lang.PLAY_NEXT,
+                                    icon: Broken.next,
+                                    onTap: () {
+                                      NamidaNavigator.inst.closeDialog();
+                                      Player.inst.addToQueue(tracks, insertNext: true, showSnackBar: !isSingle);
+                                    },
+                                  ),
+                                ),
+                                Container(
+                                  width: 0.5,
+                                  height: 30,
+                                  color: theme.dividerColor,
+                                ),
+                                Expanded(
+                                  child: SmallListTile(
+                                    color: colorDelightened,
+                                    compact: false,
+                                    title: lang.PLAY_LAST,
+                                    icon: Broken.play_cricle,
+                                    onTap: () {
+                                      NamidaNavigator.inst.closeDialog();
+                                      Player.inst.addToQueue(tracks, showSnackBar: !isSingle);
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                ],
               ),
             ),
           ),
@@ -1776,435 +1539,32 @@ Future<void> showGeneralPopupDialog(
 class _SmallUnderlinedChip extends StatelessWidget {
   final String text;
   final VoidCallback onTap;
-  final VoidCallback? onLongPress;
+  final TextTheme textTheme;
 
   const _SmallUnderlinedChip({
     required this.text,
     required this.onTap,
-    this.onLongPress,
+    required this.textTheme,
   });
-
-  static const _kLongPressDuration = Duration(seconds: 1);
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 1.0),
-      child: LongPressDetector(
-        duration: _kLongPressDuration,
-        onLongPress: onLongPress,
-        child: NamidaInkWell(
-          borderRadius: 6.0,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3.0, horizontal: 3.0),
-            child: Text(
-              text,
-              style: NText.small
-                  .of(context)
-                  .copyWith(
-                    decoration: TextDecoration.underline,
-                    fontSize: 13.5,
-                  ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AddMoreFromPicker extends StatelessWidget {
-  final QueueInsertionType insertionType;
-  final String tooltip;
-  final Iterable<NamidaPopupItem> Function() items;
-
-  const _AddMoreFromPicker({
-    required this.insertionType,
-    required this.tooltip,
-    required this.items,
-  });
-
-  void _showPicker(BuildContext context) {
-    NamidaPopupWrapper(
-      childrenDefault: items,
-    ).showPopupMenu(context);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return NamidaIconButton(
-      tooltip: () => tooltip,
-      icon: Broken.add,
-      iconSize: 20.0,
-      onPressed: () => _showPicker(context),
-      onLongPress: () => showQueueInsertionConfigDialog(insertionType, title: tooltip),
-    );
-  }
-}
-
-class _ArtworkManager extends StatelessWidget {
-  final CustomArtworkManager customArtworkManager;
-  const _ArtworkManager({required this.customArtworkManager});
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomArtworkSourceMenu(
-      manager: customArtworkManager,
-      childBuilder: (openMenu) => NamidaIconButton(
-        icon: Broken.gallery_edit,
-        tooltip: () => lang.editArtwork,
-        onPressed: openMenu,
-      ),
-    );
-  }
-}
-
-/// [ArtworkSourceMenu] for artworks set by the user (playlists, albums, artists), every choice is saved right away.
-class CustomArtworkSourceMenu extends StatelessWidget {
-  final CustomArtworkManager manager;
-  final Widget Function(VoidCallback openMenu) childBuilder;
-
-  const CustomArtworkSourceMenu({
-    super.key,
-    required this.manager,
-    required this.childBuilder,
-  });
-
-  static final _lastfmImageSizeRegex = RegExp(r'\/i\/u\/(.+)\/');
-
-  Future<void> _setArtwork(File? file, Uint8List? bytes) async {
-    try {
-      await manager.setArtworkFile(file, bytes);
-      snackyy(icon: Broken.gallery_edit, message: lang.succeeded, borderColor: Colors.green);
-    } catch (e) {
-      snackyy(icon: Broken.gallery_edit, message: "${lang.failed}:$e", borderColor: Colors.red);
-    }
-  }
-
-  bool _hasArtwork() {
-    final artworkFile = manager.getArtworkFile();
-    final size = artworkFile.fileSizeSync() ?? 0;
-    return size > 0;
-  }
-
-  Future<Uint8List?> _getArtworkBytes() {
-    final artworkFile = manager.getArtworkFile();
-    return artworkFile.readAsBytes();
-  }
-
-  void _showLastfmArtworksDialog(Future<List<String>?> Function(CancelToken? cancelToken) fetchPossibleArtworks) {
-    final possibleArtworks = Rxn<List<String>>();
-    final possibleArtworksLoading = true.obs;
-    final cancelToken = CancelToken();
-
-    fetchPossibleArtworks(cancelToken).catchError((_) => null).then(
-      (value) {
-        possibleArtworks.value = value;
-        possibleArtworksLoading.value = false;
-      },
-    );
-
-    NamidaNavigator.inst.navigateDialog(
-      onDisposing: () {
-        cancelToken.cancel();
-        possibleArtworks.close();
-        possibleArtworksLoading.close();
-      },
-      dialog: CustomBlurryDialog(
-        title: 'Last.fm',
-        actions: const [
-          CancelButton(),
-        ],
-        child: ObxO(
-          rx: possibleArtworks,
-          builder: (context, urls) {
-            final extraCountText = " (${urls?.length ?? 0})";
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(12.0),
-                  child: NamidaText(
-                    lang.choose + extraCountText,
-                    style: NText.medium,
-                  ),
-                ),
-                ObxO(
-                  rx: possibleArtworksLoading,
-                  builder: (context, loading) => SizedBox(
-                    height: context.height * 0.4,
-                    width: context.width,
-                    child: loading
-                        ? Center(
-                            child: NBuilder(
-                              builder: (context, colors) => ThreeArchedCircle(
-                                color: colors.onSurface.withOpacityExt(0.5),
-                                size: 32.0,
-                              ),
-                            ),
-                          )
-                        : urls == null || urls.isEmpty
-                        ? const Center(
-                            child: NoResultsWidget(),
-                          )
-                        : SmoothGridView.builder(
-                            padding: EdgeInsets.zero,
-                            shrinkWrap: true,
-                            scrollCacheExtent: const ScrollCacheExtent.viewport(3),
-                            itemCount: urls.length,
-                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 3,
-                              mainAxisSpacing: 6.0,
-                              crossAxisSpacing: 4.0,
-                            ),
-                            itemBuilder: (context, index) {
-                              final url = urls[index];
-                              final proxySettings = NetworkProxyController.inst.rhttpSettings;
-                              return BorderRadiusClip(
-                                borderRadius: BorderRadius.circular(8.0.multipliedRadius),
-                                child: FutureBuilder(
-                                  future: NamidaHttp.getBytes(
-                                    url,
-                                    settings: proxySettings,
-                                  ),
-                                  builder: (context, snapshot) {
-                                    final bytes = snapshot.data?.body;
-                                    return CustomAnimatedSwitcher(
-                                      layoutBuilder: (currentChild, previousChildren) {
-                                        return Stack(
-                                          alignment: Alignment.center,
-                                          children: <Widget>[
-                                            ...previousChildren,
-                                            if (currentChild != null) Positioned.fill(child: currentChild),
-                                          ],
-                                        );
-                                      },
-                                      duration: const Duration(milliseconds: 200),
-                                      child: bytes == null
-                                          ? const NColoredBox(
-                                              color: NColors.card,
-                                            )
-                                          : TapDetector(
-                                              onTap: () async {
-                                                NamidaNavigator.inst.closeDialog();
-                                                Uint8List? fullResbytes;
-                                                try {
-                                                  final fullResUrl = url.replaceAll(_lastfmImageSizeRegex, '/i/u/ar0/');
-                                                  final res = await NamidaHttp.getBytes(
-                                                    fullResUrl,
-                                                    settings: proxySettings,
-                                                  );
-                                                  fullResbytes = res.body;
-                                                } catch (_) {}
-
-                                                await _setArtwork(null, fullResbytes ?? bytes);
-                                              },
-                                              child: Image.memory(bytes),
-                                            ),
-                                    );
-                                  },
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final fetchPossibleArtworks = manager.fetchPossibleArtworks;
-    final getLastfmPageUrl = manager.getLastfmPageUrl;
-    final hasExtraItems = fetchPossibleArtworks != null || getLastfmPageUrl != null;
-    return ArtworkSourceMenu(
-      childBuilder: childBuilder,
-      onArtworkObtained: (imagePath) => _setArtwork(File(imagePath), null),
-      onRemove: () => _setArtwork(null, null),
-      canRemove: _hasArtwork,
-      canCrop: _hasArtwork,
-      getArtworkBytes: _getArtworkBytes,
-      getSearchQuery: manager.getSearchQuery,
-      getExtraItems: hasExtraItems
-          ? () {
-              final lastfmPageUrl = getLastfmPageUrl?.call();
-              return [
-                if (lastfmPageUrl != null)
-                  NamidaPopupItem(
-                    icon: Broken.global,
-                    title: '${lang.open}: Last.fm',
-                    onTap: () => NamidaLinkUtils.openLink(lastfmPageUrl, preferredMode: LaunchMode.externalApplication),
-                  ),
-                if (fetchPossibleArtworks != null)
-                  NamidaPopupItem(
-                    icon: Broken.gallery,
-                    title: 'Last.fm',
-                    onTap: () => _showLastfmArtworksDialog(fetchPossibleArtworks),
-                  ),
-              ];
-            }
-          : null,
-    );
-  }
-}
-
-class _BookmarksChip extends StatelessWidget {
-  final Track track;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _BookmarksChip({
-    required this.track,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ObxOSelect(
-      rx: Indexer.inst.trackStatsMap,
-      selector: (statsMap) => statsMap[track]?.bookmarks?.length ?? 0,
-      builder: (context, count) => count == 0
-          ? const SizedBox()
-          : _MenuCountChip(
-              icon: Broken.book_saved,
-              count: count,
-              color: color,
-              onTap: onTap,
-            ),
-    );
-  }
-}
-
-class _MenuCountChip extends StatelessWidget {
-  final IconData icon;
-  final int count;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _MenuCountChip({
-    required this.icon,
-    required this.count,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final contentColor = Color.alphaBlend(color.withOpacityExt(0.12), NText.small.of(context).color!);
-    return Padding(
-      padding: const EdgeInsets.only(right: 10.0),
       child: NamidaInkWell(
-        borderRadius: 8.0,
-        padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0),
-        bgColor: const NColors(.onSurface, opacity: 0.05),
+        borderRadius: 6.0,
         onTap: onTap,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 16.0,
-              color: contentColor,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3.0, horizontal: 3.0),
+          child: Text(
+            text,
+            style: textTheme.displaySmall?.copyWith(
+              decoration: TextDecoration.underline,
+              fontSize: 13.5,
             ),
-            const SizedBox(width: 4.0),
-            NamidaText(
-              '$count',
-              style: const NText(.small, weight: FontWeight.w700),
-              color: NColors.fixed(contentColor),
-            ),
-          ],
+          ),
         ),
       ),
-    );
-  }
-}
-
-class _ThemedDialog extends StatelessWidget {
-  final EdgeInsets insetPadding;
-  final Widget child;
-
-  const _ThemedDialog({
-    required this.insetPadding,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = NColorsData.of(context);
-    return Dialog(
-      backgroundColor: colors.dialogBackground,
-      insetPadding: insetPadding,
-      clipBehavior: Clip.antiAlias,
-      child: child,
-    );
-  }
-}
-
-class _ConvertToM3UDirectoryDialog extends StatelessWidget {
-  final String? tracksDirectoryPath;
-  final void Function(String? directoryPath) onDirectoryTap;
-  final void Function() onPickFromStorageTap;
-
-  const _ConvertToM3UDirectoryDialog({
-    required this.tracksDirectoryPath,
-    required this.onDirectoryTap,
-    required this.onPickFromStorageTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final tracksDirectoryPath = this.tracksDirectoryPath;
-    return CustomBlurryDialog(
-      title: lang.convertToM3UPlaylist,
-      normalTitleStyle: true,
-      icon: Broken.directbox_send,
-      actions: const [
-        CancelButton(),
-      ],
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          CustomListTile(
-            icon: Broken.folder,
-            title: lang.defaultLabel,
-            subtitle: AppDirs.M3UPlaylists.toDisplayPath(),
-            onTap: () => onDirectoryTap(null),
-          ),
-          if (tracksDirectoryPath != null)
-            CustomListTile(
-              icon: Broken.music_library_2,
-              title: lang.tracks,
-              subtitle: tracksDirectoryPath.toDisplayPath(),
-              onTap: () => onDirectoryTap(tracksDirectoryPath),
-            ),
-          CustomListTile(
-            icon: Broken.folder_add,
-            title: lang.pickFromStorage,
-            onTap: onPickFromStorageTap,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ThemedDivider extends StatelessWidget {
-  const _ThemedDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = NColorsData.of(context);
-    return Divider(
-      color: colors.divider,
-      thickness: 0.5,
-      height: 0,
     );
   }
 }

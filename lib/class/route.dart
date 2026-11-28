@@ -18,21 +18,16 @@ mixin NamidaRouteWidget on Widget implements NamidaRoute {
   String? get name => null;
 
   @override
-  dynamic get routeData => null;
-
-  @override
   bool isSameRouteAs(NamidaRoute r) => this.name == r.name && this.route == r.route;
 }
 
 abstract class NamidaRoute {
   final RouteType route;
   final String? name;
-  final dynamic routeData;
 
   const NamidaRoute(
     this.route,
     this.name,
-    this.routeData,
   );
 
   @override
@@ -41,9 +36,8 @@ abstract class NamidaRoute {
   bool isSameRouteAs(NamidaRoute r);
 
   @override
-  bool operator ==(Object other) {
+  bool operator ==(covariant NamidaRoute other) {
     if (identical(this, other)) return true;
-    if (other is! NamidaRoute) return false;
     return other.route == route && other.name == name;
   }
 

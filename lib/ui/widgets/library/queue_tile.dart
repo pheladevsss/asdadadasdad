@@ -3,13 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:namida/class/queue.dart';
 import 'package:namida/controller/navigator_controller.dart';
 import 'package:namida/controller/queue_controller.dart';
-import 'package:namida/controller/time_ago_controller.dart';
 import 'package:namida/core/dimensions.dart';
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/functions.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
 import 'package:namida/core/namida_converter_ext.dart';
-import 'package:namida/core/ntheme.dart';
 import 'package:namida/core/translations/language.dart';
 import 'package:namida/core/utils.dart';
 import 'package:namida/ui/dialogs/common_dialogs.dart';
@@ -31,16 +29,15 @@ class QueueTile extends StatelessWidget {
         width: context.width,
       ),
     );
-    final sourceText = queue.toSourceText();
-    return NContainer(
+    return Container(
       margin: const EdgeInsets.symmetric(horizontal: 8.0).add(const EdgeInsets.only(bottom: Dimensions.tileBottomMargin6)),
-      decoration: (colors) => BoxDecoration(
+      decoration: BoxDecoration(
         boxShadow: [
           BoxShadow(
-            color: colors.shadow.withOpacityExt(0.08),
+            color: context.theme.shadowColor.withAlpha(20),
             blurRadius: 12.0,
             offset: const Offset(0, 2),
-          ),
+          )
         ],
       ),
       child: Stack(
@@ -52,20 +49,19 @@ class QueueTile extends StatelessWidget {
               final oldQueue = queue;
               QueueController.inst.removeQueue(oldQueue);
               snackyy(
-                title: lang.undoChanges,
-                message: lang.undoChangesDeletedQueue,
-                displayDuration: SnackDisplayDuration.long,
-                button: SnackbarButton(
-                  text: lang.undo,
-                  function: () async => await QueueController.inst.reAddQueue(oldQueue),
+                title: lang.UNDO_CHANGES,
+                message: lang.UNDO_CHANGES_DELETED_QUEUE,
+                displaySeconds: 3,
+                button: (
+                  lang.UNDO,
+                  () async => await QueueController.inst.reAddQueue(oldQueue),
                 ),
               );
             },
             child: NamidaInkWell(
-              bgColor: NColors.card,
+              bgColor: context.theme.cardColor,
               onTap: () => NamidaOnTaps.inst.onQueueTap(queue),
               onLongPress: () => NamidaDialogs.inst.showQueueDialog(queue.date),
-              enableSecondaryTap: true,
               borderRadius: 16.0,
               height: Dimensions.queueTileItemExtent,
               padding: const EdgeInsets.symmetric(vertical: Dimensions.tileVerticalPadding),
@@ -80,49 +76,40 @@ class QueueTile extends StatelessWidget {
                       reduceQuality: true,
                     ),
                   ),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        NamidaHero(
-                          tag: 'line1_$hero',
-                          child: NamidaText(
-                            [
-                              queue.source.toText(),
-                              ?sourceText,
-                            ].joinText(separator: ' - '),
-                            style: const NText(.medium, size: .s14),
-                            overflow: TextOverflow.ellipsis,
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      NamidaHero(
+                        tag: 'line1_$hero',
+                        child: Text(
+                          queue.date.dateAndClockFormattedOriginal,
+                          style: context.textTheme.displayMedium?.copyWith(
+                            fontSize: 14.0,
                           ),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(height: 1.0),
-                        NamidaHero(
-                          tag: 'line2_$hero',
-                          child: NamidaText(
-                            [
-                              queue.tracks.displayTrackKeyword,
-                              queue.tracks.totalDurationFormatted,
-                            ].joinText(separator: ' - '),
-                            style: const NText(.small, weight: FontWeight.w500),
-                            overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 1.0),
+                      NamidaHero(
+                        tag: 'line2_$hero',
+                        child: Text(
+                          [queue.toText(), queue.tracks.displayTrackKeyword].join(' - '),
+                          style: context.textTheme.displaySmall?.copyWith(
+                            fontWeight: FontWeight.w500,
                           ),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        NamidaHero(
-                          tag: 'line3_$hero',
-                          child: NamidaText(
-                            queue.date.dateAndClockFormattedOriginal,
-                            style: const NText(.small, weight: FontWeight.w500),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12.0),
-                  NamidaText(
-                    TimeAgoController.dateMSSEFromNow(queue.date),
-                    style: const NText(.small, size: .s11p5, weight: FontWeight.w500),
+                  const Spacer(),
+                  Text(
+                    queue.tracks.totalDurationFormatted,
+                    style: context.textTheme.displaySmall?.copyWith(
+                      fontWeight: FontWeight.w500,
+                      fontSize: 12.5,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(width: 4.0),
@@ -142,14 +129,8 @@ class QueueTile extends StatelessWidget {
               ),
             ),
           ),
-          Positioned(
-            top: 0,
-            child: absorberWidget,
-          ),
-          Positioned(
-            bottom: 0,
-            child: absorberWidget,
-          ),
+          Positioned(top: 0, child: absorberWidget),
+          Positioned(bottom: 0, child: absorberWidget),
         ],
       ),
     );
