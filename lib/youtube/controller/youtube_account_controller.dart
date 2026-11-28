@@ -44,36 +44,6 @@ class YoutubeAccountController {
   static void initialize() {
     current.canAddMultiAccounts = false;
 
-    NamicoSubscriptionManager.initialize(dataDirectory: AppDirs.YOUTIPIE_DATA);
-
-    NamicoSubscriptionManager.onError = (message, e, st) {
-      _showError(message, exception: e, manageSubscriptionButton: true, messageAsTitle: true);
-      logger.error(message, e: e, st: st);
-    };
-
-    YoutiPie.canExecuteOperation = (operation) {
-      if (operation.requiresAccount) {
-        if (current.activeAccountChannel.value == null) {
-          // -- no account
-          _showError(lang.OPERATION_REQUIRES_ACCOUNT.replaceFirst('_NAME_', '`${operation.name}`'), manageAccountButton: true);
-          return false;
-        } else {
-          final needsMembership = _operationNeedsMembership[operation] ?? true;
-          if (needsMembership) {
-            final ms = membership.userMembershipTypeGlobal.value;
-            if (ms == null || ms.index < MembershipType.cutie.index) {
-              // -- has account but no membership
-              _showError(
-                '${lang.OPERATION_REQUIRES_MEMBERSHIP.replaceFirst('_OPERATION_', '`${operation.name}`').replaceFirst('_NAME_', '`${MembershipType.cutie.name}`')}. ${lang.YOUR_CURRENT_MEMBERSHIP_IS.replaceFirst('_NAME_', "`${ms?.name ?? MembershipType.unknown.name}`")}',
-                manageSubscriptionButton: true,
-              );
-              return false;
-            }
-          }
-        }
-      }
-      return true;
-    };
 
     YoutiPie.onOperationFailNoAccount = (operation) {
       if (current.activeAccountChannel.value == null) {
@@ -83,32 +53,7 @@ class YoutubeAccountController {
       return false;
     };
 
-    final patreonSupportTier = NamicoSubscriptionManager.patreon.getUserSupportTierInCacheValid();
-    if (patreonSupportTier != null) {
-      final ms = patreonSupportTier.toMembershipType();
-      membership.userPatreonTier.value = patreonSupportTier;
-      membership.userMembershipTypePatreon.value = patreonSupportTier.toMembershipType();
-      membership._updateGlobal(ms);
-    } else {
-      _pendingRequests['patreon'] = () async => await membership.checkPatreon(showError: false);
-    }
-
-    final supasub = NamicoSubscriptionManager.supabase.getUserSubInCacheValid();
-    if (supasub != null) {
-      final ms = supasub.toMembershipType();
-      membership.userSupabaseSub.value = supasub;
-      membership.userMembershipTypeSupabase.value = supasub.toMembershipType();
-      membership._updateGlobal(ms);
-    } else {
-      final info = NamicoSubscriptionManager.supabase.getUserSubInCache();
-      if (info != null) {
-        final uuid = info.uuid;
-        final email = info.email;
-        if (uuid != null && email != null) {
-          _pendingRequests['supabase'] = () async => await membership.checkSupabase(uuid, email);
-        }
-      }
-    }
+ 
     _executePendingRequests();
   }
 
@@ -133,29 +78,6 @@ class YoutubeAccountController {
     }
   }
 
-  static bool _checkCanSignIn() {
-    final userMembershipType = membership.userMembershipTypeGlobal.value ?? MembershipType.unknown;
-
-    if (userMembershipType == MembershipType.owner) {
-      if (current.canAddMultiAccounts != true) {
-        _showInfo('‧₊˚❀༉‧₊˚ welcome boss ‧₊˚❀༉‧₊˚');
-        current.canAddMultiAccounts = true;
-      }
-      return true;
-    }
-
-    bool canSignIn = false;
-    final accounts = current.signedInAccounts.value;
-    if (accounts.isNotEmpty) {
-      if (userMembershipType == MembershipType.pookie || userMembershipType == MembershipType.patootie) {
-        canSignIn = true;
-        current.canAddMultiAccounts = true;
-      } else {
-        _showError(
-          '${lang.MEMBERSHIP_YOU_NEED_MEMBERSHIP_OF_TO_ADD_MULTIPLE_ACCOUNTS.replaceFirst('_NAME1_', '`${MembershipType.pookie.name}`').replaceFirst('_NAME2_', '`${MembershipType.patootie.name}`')}. ${lang.YOUR_CURRENT_MEMBERSHIP_IS.replaceFirst('_NAME_', "`${userMembershipType.name}`")}',
-          manageSubscriptionButton: true,
-        );
-      }
     } else {
       canSignIn = true;
       current.canAddMultiAccounts = false;
@@ -315,37 +237,10 @@ class _CurrentMembership {
     _updateGlobal(ms);
   }
 
-  void signOutPatreon() {
-    NamicoSubscriptionManager.cacheManager.deletePatreonCache();
-    const ms = MembershipType.unknown;
-    userPatreonTier.value = null;
-    userMembershipTypePatreon.value = ms;
-    _updateGlobal(ms);
-  }
 
-  Future<void> checkSupabase(String code, String email) async {
-    final deviceId = NamidaDeviceInfo.deviceId;
-    final sub = await NamicoSubscriptionManager.supabase.fetchUserValid(
-      uuid: code,
-      email: email,
-      deviceId: deviceId,
-    );
+
     userSupabaseSub.value = sub;
     final ms = sub.toMembershipType();
     userMembershipTypeSupabase.value = ms;
     _updateGlobal(ms);
   }
-
-  Future<void> claimSupabase(String code, String email) async {
-    final deviceId = NamidaDeviceInfo.deviceId;
-    final sub = await NamicoSubscriptionManager.supabase.claimSubscription(
-      uuid: code,
-      email: email,
-      deviceId: deviceId,
-    );
-    userSupabaseSub.value = sub;
-    final ms = sub.toMembershipType();
-    userMembershipTypeSupabase.value = ms;
-    _updateGlobal(ms);
-  }
-}
