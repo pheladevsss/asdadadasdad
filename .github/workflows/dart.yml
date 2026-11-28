@@ -34,17 +34,7 @@ jobs:
         run: git config --global url."https://x-access-token:${{ secrets.PAT }}@github.com/namidaco/".insteadOf "https://github.com/namidaco/"
 
       - name: setup credentials for MSOB7YY
-        run: git config --global url."https://x-access-token:${{ secrets.PAT }}@github.com/MSOB7YY/".insteadOf "https://github.com/MSOB7YY/"
-     
-      - name: Test namidaco access
-        env:
-          GH_PAT: ${{ secrets.PAT }}
-        run: |
-          if [ -z "$GH_PAT" ]; then
-            echo "PAT secret is empty!"
-            exit 1
-          fi
-          git ls-remote "https://x-access-token:${GH_PAT}@github.com/namidaco/namico_subscription_manager.git" HEAD        
+        run: git config --global url."https://x-access-token:${{ secrets.PAT }}@github.com/MSOB7YY/".insteadOf "https://github.com/MSOB7YY/"     
        
 
       - name: Git Submodule Update
