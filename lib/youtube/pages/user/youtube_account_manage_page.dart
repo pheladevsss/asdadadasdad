@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 
 import 'package:jiffy/jiffy.dart';
 import 'package:namico_login_manager/namico_login_manager.dart';
-import 'package:namico_subscription_manager/core/enum.dart';
-import 'package:namico_subscription_manager/namico_subscription_manager.dart';
 import 'package:youtipie/class/youtipie_feed/channel_info_item.dart';
 import 'package:youtipie/youtipie.dart';
 

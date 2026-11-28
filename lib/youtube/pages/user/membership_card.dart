@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'package:namico_subscription_manager/core/enum.dart';
-
 import 'package:namida/core/extensions.dart';
 import 'package:namida/core/icon_fonts/broken_icons.dart';
 import 'package:namida/core/utils.dart';
