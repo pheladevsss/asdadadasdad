@@ -1,8 +1,5 @@
 // ignore_for_file: constant_identifier_names
 
-// exporting playback enums
-export 'package:basic_audio_handler/basic_audio_handler.dart' show RepeatMode, InterruptionType, InterruptionAction;
-
 enum SortType {
   title,
   album,
