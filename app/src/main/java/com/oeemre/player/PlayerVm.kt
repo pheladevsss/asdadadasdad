@@ -48,10 +48,13 @@ class PlayerVm(private val app: Application) : AndroidViewModel(app) {
     var speed by mutableFloatStateOf(1f); private set
     var sleepLeft by mutableLongStateOf(0L); private set
 
-    var volume by mutableFloatStateOf(prefs.getFloat("vol", 1f)); private set
+    private var volumeState by mutableFloatStateOf(prefs.getFloat("vol", 1f))
+    val volume: Float get() = volumeState
     var themeMode by mutableIntStateOf(prefs.getInt("theme", 0)); private set
-    var accent by mutableIntStateOf(prefs.getInt("accent", 0)); private set
-    var sort by mutableIntStateOf(prefs.getInt("sort", 0)); private set
+    private var accentState by mutableIntStateOf(prefs.getInt("accent", 0))
+    val accent: Int get() = accentState
+    private var sortState by mutableIntStateOf(prefs.getInt("sort", 0))
+    val sort: Int get() = sortState
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = sync(player)
@@ -174,12 +177,12 @@ class PlayerVm(private val app: Application) : AndroidViewModel(app) {
 
     /** Uygulama içi ses seviyesi: cihaz sesinden bağımsız çarpan (0..1). */
     fun setVolume(v: Float) {
-        volume = v; controller?.volume = v
+        volumeState = v; controller?.volume = v
         prefs.edit().putFloat("vol", v).apply()
     }
     fun setTheme(i: Int) { themeMode = i; prefs.edit().putInt("theme", i).apply() }
-    fun setAccent(i: Int) { accent = i; prefs.edit().putInt("accent", i).apply() }
-    fun setSort(i: Int) { sort = i; prefs.edit().putInt("sort", i).apply() }
+    fun setAccent(i: Int) { accentState = i; prefs.edit().putInt("accent", i).apply() }
+    fun setSort(i: Int) { sortState = i; prefs.edit().putInt("sort", i).apply() }
 
     // ---- çalma listeleri ----
     private fun savePl(l: List<Playlist>) { playlists = l; plStore.save(l) }
