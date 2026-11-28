@@ -1,0 +1,383 @@
+name: namida
+description: A Beautiful and Feature-rich Music Player, With YouTube & Video Support Built in Flutter
+publish_to: "none"
+version: 8.6.7+261120140
+
+environment:
+  sdk: ">=3.13.7 <4.0.0"
+  flutter: 3.47.8
+
+dependency_overrides:
+  intl: ^0.20.2
+  # -- ffmpeg_kit_extended_flutter needs 2.x, mecab_for_dart & android_libcpp_shared still ask for 1.x.
+  # -- their hooks build fine on 2.x, which only stopped OS/Architecture working in const maps and sets.
+  code_assets: ^2.1.0
+
+  on_audio_query_platform_interface:
+    git:
+      url: https://github.com/MSOB7YY/on_audio_query
+      path: packages/on_audio_query_platform_interface
+  screen_retriever:
+    git:
+      url: https://github.com/MSOB7YY/screen_retriever
+      path: packages/screen_retriever/
+  safe_local_storage:
+    git:
+      url: https://github.com/MSOB7YY/safe_local_storage
+  media_kit:
+    git:
+      url: https://github.com/media-kit/media-kit
+      path: media_kit
+  wakelock_plus: # -- media_kit_video asks for the pub one
+    git:
+      url: https://github.com/MSOB7YY/wakelock_plus
+      path: wakelock_plus
+  android_libcpp_shared: # 0.2.x with the 0.3.1 fix, until mecab_for_dart allows ^0.3.1
+    git:
+      url: https://github.com/MSOB7YY/android_libcpp_shared
+      ref: copy-libcpp-to-output
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # ---- Core ----
+  nampack:
+    git:
+      url: https://github.com/MSOB7YY/nampack
+  dart_extensions:
+    git:
+      url: https://github.com/MSOB7YY/dart_extensions
+  path: ^1.9.0
+  rhttp: # -- fork: proxy noProxy lists, youtipie uses the same source
+    git:
+      url: https://codeberg.org/MSOB7YY/rhttp
+      path: rhttp
+  path_provider: ^2.1.3
+  permission_handler:
+    git:
+      url: https://github.com/MSOB7YY/flutter-permission-handler
+      path: permission_handler
+  logger: ^2.2.0
+  package_info_plus: ^10.1.0
+  device_info_plus: ^13.1.0
+  intl: ^0.20.2
+  flutter_archive:
+    git:
+      url: https://github.com/MSOB7YY/flutter_archive
+  archive: ^4.1.0
+  url_launcher: ^6.3.0
+  flutter_inappwebview:
+    git:
+      url: https://github.com/MSOB7YY/flutter_inappwebview
+      path: flutter_inappwebview
+  connectivity_plus: ^7.0.0
+  mdns_dart:
+    git:
+      url: https://github.com/MSOB7YY/mdns_dart
+  namida_party_relay:
+    path: external/party_relay/dart
+  uuid: ^4.5.3
+  crypto: ^3.0.7
+  qr_flutter: ^4.1.0
+  selectable_autolink_text: ^2.6.0
+  share_plus:
+    git:
+      url: https://github.com/MSOB7YY/plus_plugins
+      ref: working_windows
+      path: packages/share_plus/share_plus
+  calendar_date_picker2:
+    git:
+      url: https://github.com/MSOB7YY/calendar_date_picker2
+  wakelock_plus:
+    git:
+      url: https://github.com/MSOB7YY/wakelock_plus
+      path: wakelock_plus
+  screen_brightness:
+    git:
+      url: https://github.com/MSOB7YY/screen_brightness
+      path: screen_brightness/
+  native_device_orientation: ^2.1.1
+  home_widget:
+    git:
+      url: https://github.com/MSOB7YY/home_widget
+      path: packages/home_widget
+      ref: namida
+  flutter_local_notifications: ^22.0.0-dev.3
+  flutter_sharing_intent:
+    git:
+      url: https://github.com/MSOB7YY/flutter_sharing_intent
+  queue: ^3.1.0+2
+  jiffy:
+    git:
+      url: https://github.com/MSOB7YY/jiffy
+  playlist_manager:
+    git:
+      url: https://github.com/namidaco/playlist_manager
+  history_manager:
+    git:
+      url: https://github.com/namidaco/history_manager
+  flutter_volume_controller: ^2.0.1
+  markdown: ^7.3.1
+  flutter_mailer: ^3.0.2
+  lrc:
+    git:
+      url: https://github.com/MSOB7YY/dart_lrc
+  vibration: ^3.1.6
+  flutter_udid:
+    git:
+      url: https://github.com/MSOB7YY/flutter_udid
+  namico_db_wrapper:
+    git:
+      url: https://github.com/namidaco/namico_db_wrapper
+  sqlite3: ^3.5.0
+  flutter_native_splash: ^2.4.8
+
+  # ---- Web Servers ----
+  opensubsonic_api:
+    git:
+      url: https://github.com/MSOB7YY/opensubsonic_api.dart
+  webdav_client:
+    git:
+      url: https://github.com/MSOB7YY/webdav_client
+  smb_connect:
+    git:
+      url: https://github.com/MSOB7YY/smb_connect
+  dartssh2: ^2.22.5
+
+  # ---- Audio Indexing & Playback ----
+  just_audio:
+    git:
+      url: https://github.com/MSOB7YY/just_audio
+      path: just_audio/
+      ref: video
+  audio_service:
+    git:
+      url: https://github.com/MSOB7YY/audio_service
+      path: audio_service/
+      ref: minor
+  audio_session: ^0.2.0
+  media_kit:
+    git:
+      url: https://github.com/media-kit/media-kit
+      path: media_kit
+  # -- git cuz pub ones dont have swift pkg yet
+  # -- fork for linux h/w video (transparent + cpu rendered video)
+  media_kit_video:
+    git:
+      url: https://github.com/MSOB7YY/media-kit
+      path: media_kit_video
+  media_kit_libs_linux: ^1.2.1
+  media_kit_libs_macos_video:
+    git:
+      url: https://github.com/media-kit/media-kit
+      path: libs/macos/media_kit_libs_macos_video
+  media_kit_libs_ios_video: # -- 1.1.5 (libmpv 0.7.2) lets namida own the ios audio session
+    git:
+      url: https://github.com/media-kit/media-kit
+      path: libs/ios/media_kit_libs_ios_video
+  media_kit_libs_windows_video: ^1.0.11
+  http_cache_stream: ^0.2.0
+  namida_waveform:
+    git:
+      url: https://github.com/namidaco/namida_waveform
+  basic_audio_handler:
+    git:
+      url: https://github.com/namidaco/basic_audio_handler
+  flutter_taglib:
+    git:
+      url: https://github.com/MSOB7YY/flutter_taglib
+      ref: custom_taglib
+  on_audio_query:
+    git:
+      url: https://github.com/MSOB7YY/on_audio_query
+      path: packages/on_audio_query
+
+  # ---- Video Indexing & Playback ----
+  # -- ffmpeg & ffprobe run in process through FFI on every platform, external/ffmpeg_build/README.md has why
+  ffmpeg_kit_extended_flutter:
+    git:
+      url: https://github.com/MSOB7YY/ffmpeg-kit-extended
+      ref: namida
+      path: flutter
+  # ffmpeg_kit_flutter:
+  #   git:
+  #     url: https://github.com/MSOB7YY/ffmpeg-kit
+  #     path: flutter/flutter
+  youtipie:
+    git:
+      url: https://github.com/namidaco/youtipie
+  namico_login_manager:
+    git:
+      url: https://github.com/namidaco/namico_login_manager
+  namico_subscription_manager:
+    git:
+      url: https://github.com/namidaco/namico_subscription_manager
+
+  # ---- Image Utilities ----
+  palette_generator: ^0.3.3
+  material_color_utilities: any # -- pinned by flutter
+
+  # ---- UI Rendering ----
+  flutter_staggered_animations: ^1.1.1
+  flutter_staggered_grid_view: ^0.7.0
+  flutter_animate: ^4.2.0+1
+  super_sliver_list: ^0.4.1
+  flutter_tilt: ^4.0.0
+
+  # ---- UI Widgets ----
+  sleek_circular_slider: ^2.0.1
+  like_button: <=2.0.5
+  flutter_scrollbar_modified:
+    git:
+      url: https://github.com/MSOB7YY/flutter_scrollbar_modified
+  paged_vertical_calendar: ^1.1.6
+  flex_list: ^1.1.0
+
+  # ---- Windows Packages ----
+  window_manager: ^0.5.0
+  filepicker_windows: ^3.0.2
+  smtc_windows:
+    git:
+      url: https://github.com/MSOB7YY/frb_plugins
+      path: packages/smtc_windows
+  windows_taskbar: ^1.1.2
+  win32_registry: ^3.0.3
+  ffi: ^2.1.0
+  super_drag_and_drop:
+    git:
+      url: https://github.com/MSOB7YY/super_native_extensions
+      path: super_drag_and_drop
+  super_clipboard:
+    git:
+      url: https://github.com/MSOB7YY/super_native_extensions
+      path: super_clipboard
+  windows_single_instance:
+    git:
+      url: https://github.com/MSOB7YY/flutter_windows_single_instance
+  super_hot_key:
+    git:
+      url: https://github.com/MSOB7YY/super_native_extensions
+      path: super_hot_key
+  tray_manager:
+    git:
+      url: https://github.com/MSOB7YY/tray_manager
+      path: packages/tray_manager
+  dart_xdg_status_notifier_item:
+    git:
+      url: https://github.com/MSOB7YY/dart_xdg_status_notifier_item
+
+  # ---- Linux Packages ----
+  dbus: ^0.8.0
+  file_picker: ^13.4.0
+  modern_titlebar_buttons: ^1.1.2
+  anni_mpris_service:
+    git:
+      url: https://github.com/MSOB7YY/mpris_service
+  mecab_for_dart: ^2.0.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  yaml: ^3.1.3
+  yaml_edit: ^2.2.3
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+  # custom_lint:
+  # obx_lints:
+  #   git:
+  #     url: https://github.com/MSOB7YY/nampack
+  #     path: packages/obx_lints
+  msix: ^3.16.8
+  inno_bundle:
+    git:
+      url: https://github.com/MSOB7YY/inno_bundle
+
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc
+    # -- libffmpegkit bundles kept in external/ffmpeg_build by its fetch_ffmpegkit.sh, so nothing is downloaded while building.
+    # -- not-small (built for speed), see "Built for speed" in external/ffmpeg_build/README.md
+    ffmpeg_kit_extended_flutter:
+      android: external/ffmpeg_build/ffmpegkit/bundle-namida-shared-lgpl-release.aar
+      ios: external/ffmpeg_build/ffmpegkit/bundle-namida-ios-universal-lgpl.xcframework.zip
+      macos: external/ffmpeg_build/ffmpegkit/bundle-namida-macos-universal-lgpl.xcframework.zip
+      linux: external/ffmpeg_build/ffmpegkit/bundle-namida-linux-x86_64-shared-lgpl.zip
+      windows: external/ffmpeg_build/ffmpegkit/bundle-namida-windows-x86_64-shared-lgpl.zip
+
+flutter_native_splash:
+  image: assets/namida_icon.png
+  color: "#fff5eb"
+  color_dark: "#161212"
+  android: true
+  ios: true
+  web: false
+  android_12:
+    color: "#fff5eb"
+    color_dark: "#161212"
+    image: assets/disposables/namida_icon_android12.png
+
+flutter:
+  generate: true
+  uses-material-design: true
+
+  assets:
+    - assets/fonts/
+    - assets/icons/
+    - assets/icons/media_ico/
+    - assets/icons/media_ico/dark/
+    - assets/logos/
+    - assets/jellyda/
+    - assets/jellyda/layers/
+    - assets/namiween/
+    - assets/namiween/layers/
+    - assets/
+  fonts:
+    - family: broken
+      fonts:
+        - asset: assets/fonts/broken.ttf
+    - family: broken_filled
+      fonts:
+        - asset: assets/fonts/broken_filled.ttf
+    - family: LexendDeca
+      fonts:
+        - asset: assets/fonts/LexendDeca/LexendDeca-Black.ttf
+        - asset: assets/fonts/LexendDeca/LexendDeca-Bold.ttf
+        - asset: assets/fonts/LexendDeca/LexendDeca-ExtraBold.ttf
+        - asset: assets/fonts/LexendDeca/LexendDeca-ExtraLight.ttf
+        - asset: assets/fonts/LexendDeca/LexendDeca-Light.ttf
+        - asset: assets/fonts/LexendDeca/LexendDeca-Medium.ttf
+        - asset: assets/fonts/LexendDeca/LexendDeca-Regular.ttf
+        - asset: assets/fonts/LexendDeca/LexendDeca-SemiBold.ttf
+        - asset: assets/fonts/LexendDeca/LexendDeca-Thin.ttf
+
+msix_config:
+  display_name: Namida
+  publisher_display_name: namidaco
+  identity_name: com.msob7y.namida
+  logo_path: assets\namida_icon_monet.png
+  capabilities: musicLibrary, videosLibrary, internetClient
+  # certificate_path: .certificates\CERTIFICATE.pfx
+  install_certificate: true
+  file_extension: .audio, .music, .video
+
+inno_bundle:
+  id: 94dba250-1e0f-11f0-846e-a101934a6b13
+  name: Namida
+  publisher: MSOB7Y
+  installer_icon: windows/runner/resources/app_icon.ico
+  updates_url: https://github.com/namidaco/namida/releases
+  admin: auto
+  firewall_rule: true # sync discovery (mdns udp 5353) & server (tcp 62310)
+  file_extensions_associations:
+    # audio extensions
+    - m4a,mp3,wav,flac,ogg,oga,ogx,aac,opus,weba,m4b,alac,ac3,mp2,m4p,mpa
+    - amr,ape,aa,aax,act,dss,dts,dvf,dct,dff,dsf,mmf,mid,mpc,msv,mogg
+    - raw,ra,voc,wma,caf,aiff,wv,aif,aifc,m4r,mac,mka,mlp,mpp,uax
+    # video extensions
+    - mp4,mkv,avi,wmv,flv,mov,3gp,ogv,webm,mpg,mpeg,m4v,ts,vob,asf,rm,f4v,divx,m2ts,mts,mpv,mpe,mxf,m2v,mpeg1,mpeg2,mpeg4

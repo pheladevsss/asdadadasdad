@@ -1,0 +1,79 @@
+# OS / editors
+.DS_Store
+*.swp
+*.log
+.history
+.idea/
+*.iml
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+
+# Secrets
+/android/app/keystore.jks
+/android/app/keystore.base64
+/android/key.properties
+/android/key.properties.base64
+.certificates
+*.jks
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+pubspec.lock
+pubspec_overrides.yaml
+*.freezed.dart
+*.g.dart
+**/generated_plugin_registrant.dart
+app.*.symbols
+app.*.map.json
+
+# Screenshots work dirs (outside build/ so flutter clean keeps the youtube session)
+/.screenshots/
+/.screenshots_signedout/
+
+# Android
+.gradle/
+.cxx/
+**/android/local.properties
+**/android/**/GeneratedPluginRegistrant.java
+android/app/repo/com/local/ffmpeg-kit/min_binary
+
+# iOS / macOS
+**/ios/Flutter/.last_build_id
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/Runner/GeneratedPluginRegistrant.*
+**/Flutter/ephemeral/
+**/Pods/
+**/macos/Flutter/GeneratedPluginRegistrant.swift
+**/xcuserdata/
+
+# Windows / Linux
+windows/flutter/generated_**
+linux/flutter/ephemeral/
+linux/flutter/generated_plugin_registrant.cc
+linux/flutter/generated_plugin_registrant.h
+linux/flutter/generated_plugins.cmake
+linux/packaging/flatpak/namida-linux.tar.gz
+linux/packaging/flatpak/.flatpak-builder/
+linux/packaging/flatpak/build-dir/
+linux/packaging/flatpak/repo/
+
+# Project
+.removed_code.dart
+test.dart
+beta_changelog.md
+scripts/.obsolete/CHANGELOG_pretty.txt
+**/__pycache__/
+dist/
+scripts/bundle_output*
+assets/docs.tar.xz
+lib/core/translations/arb/*
+docs_internal/*

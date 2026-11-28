@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.msob7y.namida</id>
+  <launchable type="desktop-id">com.msob7y.namida.desktop</launchable>
+
+  <name>Namida</name>
+  <summary>Feature-rich music and video player</summary>
+  <developer id="app.namida">
+    <name>namidaco</name>
+  </developer>
+
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary=https://github.com/namidaco/namida/blob/main/LICENSE</project_license>
+
+  <url type="homepage">https://namida.app</url>
+  <url type="bugtracker">https://github.com/namidaco/namida/issues</url>
+  <url type="vcs-browser">https://github.com/namidaco/namida</url>
+  <url type="translate">https://github.com/namidaco/namida-translations</url>
+  <url type="donation">https://www.buymeacoffee.com/namidaco</url>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+
+  <description>
+    <p>
+      A beautiful and feature-rich music and video player, with YouTube support.
+    </p>
+    <ul>
+      <li>Fast indexer and tag editor, with artist and genre separators</li>
+      <li>Albums, artists, genres, folders, playlists, queues and history</li>
+      <li>Parametric equalizer, crossfade, gapless playback and replay gain</li>
+      <li>YouTube streaming, downloads and offline playback</li>
+      <li>Subsonic, Jellyfin, WebDAV and SMB libraries</li>
+      <li>Synced lyrics, waveform seekbar and dynamic theming</li>
+    </ul>
+  </description>
+
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Video</category>
+    <category>Player</category>
+  </categories>
+
+  <content_rating type="oars-1.1" />
+
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/namidaco/namida-assets/main/screenshots/flathub/wide_home_light.png</image>
+      <caption>Home with mixes and recent listens, next to the player</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/namidaco/namida-assets/main/screenshots/flathub/wide_player_dark.png</image>
+      <caption>Player with video and synced lyrics</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/namidaco/namida-assets/main/screenshots/flathub/portrait_home_light.png</image>
+      <caption>Phone layout in a narrow window</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/namidaco/namida-assets/main/screenshots/flathub/wide_album_light.png</image>
+      <caption>Album page</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/namidaco/namida-assets/main/screenshots/flathub/wide_artist_light.png</image>
+      <caption>Artist page with albums and singles</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/namidaco/namida-assets/main/screenshots/flathub/wide_playlists_light.png</image>
+      <caption>Playlists with tags</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/namidaco/namida-assets/main/screenshots/flathub/portrait_lyrics_dark.png</image>
+      <caption>Synced lyrics in dark mode</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/namidaco/namida-assets/main/screenshots/flathub/wide_lyrics_editor_dark.png</image>
+      <caption>Lyrics editor</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/namidaco/namida-assets/main/screenshots/flathub/wide_stats_dark.png</image>
+      <caption>Listening statistics</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/namidaco/namida-assets/main/screenshots/flathub/wide_settings_light.png</image>
+      <caption>Customization settings</caption>
+    </screenshot>
+  </screenshots>
+
+  <releases>
+    <release version="@FLUTTER_VERSION@" date="@NAMIDA_RELEASE_DATE@" type="@NAMIDA_RELEASE_TYPE@">
+      <url type="details">@NAMIDA_RELEASE_URL@</url>
+    </release>
+  </releases>
+</component>
