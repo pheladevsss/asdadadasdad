@@ -4,7 +4,7 @@
 	ignore = all
 [submodule "external/ffmpeg_build"]
 	path = external/ffmpeg_build
-	url = https://github.com/MSOB7YY/ffmpeg-kit-builders.git
+	url = https://github.com/MSOB7YY/ffmpeg-kit-extended.git
 	ignore = all
 [submodule "external/party_relay"]
 	path = external/party_relay
