@@ -90,13 +90,6 @@ dependencies:
   # ---- Video Indexing & Playback ----
   ffmpeg_kit_flutter_min: "6.0.0-LTS"
 
-  youtipie:
-    git:
-      url: https://github.com/namidaco/youtipie
-
-  namico_login_manager:
-    git:
-      url: https://github.com/namidaco/namico_login_manager
 
   # ---- Image Utilities ----
   palette_generator: ^0.3.3+2
