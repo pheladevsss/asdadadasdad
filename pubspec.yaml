@@ -112,7 +112,7 @@ dependencies:
   dynamic_color: ^1.6.7
   scrollable_positioned_list: ^0.3.8
 
-# ---- UI Widgets ----
+  # ---- UI Widgets ----
   wheel_slider: "1.1.1"
   sleek_circular_slider: ^2.0.1
   checkmark: ^0.0.2+1
