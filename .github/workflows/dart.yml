@@ -30,15 +30,10 @@ jobs:
         with:
           java-version: "17"
 
-      - name: setup credentials for namidaco
-        run: git config --global url."https://x-access-token:${{ secrets.PAT }}@github.com/namidaco/".insteadOf "https://github.com/namidaco/"
 
       - name: setup credentials for MSOB7YY
         run: git config --global url."https://x-access-token:${{ secrets.PAT }}@github.com/MSOB7YY/".insteadOf "https://github.com/MSOB7YY/"     
        
-
-      - name: Git Submodule Update
-        run: git clone https://github.com/namidaco/namida-translations/ assets/language
 
       - name: Setup dependencies
         run: |
